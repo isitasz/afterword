@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -58,18 +59,6 @@ CREATE TABLE IF NOT EXISTS media_tracking (
  CHECK (progress_current IS NULL OR progress_current >= 0),
  CHECK (progress_total IS NULL OR progress_total > 0)
 );
-DO $$
-DECLARE constraint_name TEXT;
-BEGIN
- FOR constraint_name IN
-  SELECT conname FROM pg_constraint
-  WHERE conrelid='media_tracking'::regclass AND contype='c'
-   AND pg_get_constraintdef(oid) ILIKE '%progress_current%progress_total%'
-   AND pg_get_constraintdef(oid) LIKE '%<=%'
- LOOP
-  EXECUTE format('ALTER TABLE media_tracking DROP CONSTRAINT %I', constraint_name);
- END LOOP;
-END $$;
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS title TEXT;
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS image TEXT;
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS detail TEXT;
@@ -128,6 +117,40 @@ func openDatabase(ctx context.Context, rawURL string) (*pgxpool.Pool, error) {
 			_ = tx.Rollback(ctx)
 			pool.Close()
 			return nil, fmt.Errorf("initialize database schema: %w", err)
+		}
+	}
+	rows, err := tx.Query(ctx, `SELECT conname FROM pg_constraint
+WHERE conrelid='media_tracking'::regclass AND contype='c'
+  AND pg_get_constraintdef(oid) ILIKE '%progress_current%progress_total%'
+  AND pg_get_constraintdef(oid) LIKE '%<=%'`)
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		pool.Close()
+		return nil, fmt.Errorf("remove progress upper bound: %w", err)
+	}
+	var constraints []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			_ = tx.Rollback(ctx)
+			pool.Close()
+			return nil, fmt.Errorf("read progress constraint: %w", err)
+		}
+		constraints = append(constraints, name)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		_ = tx.Rollback(ctx)
+		pool.Close()
+		return nil, fmt.Errorf("read progress constraints: %w", err)
+	}
+	rows.Close()
+	for _, name := range constraints {
+		if _, err := tx.Exec(ctx, "ALTER TABLE media_tracking DROP CONSTRAINT "+pgx.Identifier{name}.Sanitize()); err != nil {
+			_ = tx.Rollback(ctx)
+			pool.Close()
+			return nil, fmt.Errorf("remove progress upper bound: %w", err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
