@@ -76,7 +76,7 @@ async function showSection(section){
 }
 async function renderTrackingSection(){
   adminTrackingTab='waitlist';
-  document.getElementById('admin-content').innerHTML=`<div class="tracking-admin-grid"><section class="admin-panel"><h2>add to waitlist</h2><p class="settings-note">Enter a title. The server will look for a cover and a few details when a source is available.</p><form id="tracking-add-form" class="form-stack"><label class="field"><span>category</span><select name="category" required>${trackingCategories.map(category=>`<option value="${category.key}">${category.label}</option>`).join('')}</select></label><label class="field"><span>title</span><input name="title" type="text" maxlength="300" required></label><button id="tracking-add-button" class="button primary" type="submit">add to waitlist</button><div id="tracking-add-message" class="form-message" role="status"></div></form></section><section class="admin-panel tracking-admin-list-panel"><h2>my tracking list</h2><nav class="tracking-admin-tabs" aria-label="Tracking lists"><button class="active" type="button" data-admin-tracking-tab="waitlist">waitlist</button><button type="button" data-admin-tracking-tab="in_progress">in progress</button></nav><div id="tracking-admin-list" aria-live="polite"><p class="settings-note">Loading...</p></div></section></div>`;
+  document.getElementById('admin-content').innerHTML=`<div class="tracking-admin-grid"><section class="admin-panel"><h2>add to waitlist</h2><p class="settings-note">Enter a title. The server will look for a cover and a few details when a source is available.</p><form id="tracking-add-form" class="form-stack"><label class="field"><span>category</span><select name="category" required>${trackingCategories.map(category=>`<option value="${category.key}">${category.label}</option>`).join('')}</select></label><label class="field"><span>title</span><input name="title" type="text" maxlength="300" required></label><button id="tracking-add-button" class="button primary" type="submit">add to waitlist</button><div id="tracking-add-message" class="form-message" role="status"></div></form></section><section class="admin-panel tracking-admin-list-panel"><h2>my tracking list</h2><button id="tracking-refresh-metadata" class="button ghost" type="button">refresh book, movie, and game details</button><div id="tracking-refresh-message" class="form-message" role="status"></div><nav class="tracking-admin-tabs" aria-label="Tracking lists"><button class="active" type="button" data-admin-tracking-tab="waitlist">waitlist</button><button type="button" data-admin-tracking-tab="in_progress">in progress</button></nav><div id="tracking-admin-list" aria-live="polite"><p class="settings-note">Loading...</p></div></section></div>`;
   document.getElementById('tracking-add-form').addEventListener('submit',addTrackingItem);
   document.querySelector('.tracking-admin-tabs').addEventListener('click',event=>{
     const button=event.target.closest('[data-admin-tracking-tab]');
@@ -87,6 +87,7 @@ async function renderTrackingSection(){
   });
   document.getElementById('tracking-admin-list').addEventListener('click',handleTrackingAdminAction);
   document.getElementById('tracking-admin-list').addEventListener('submit',saveTrackingProgress);
+  document.getElementById('tracking-refresh-metadata').addEventListener('click',refreshTrackingMetadata);
   await refreshTrackingAdminList();
 }
 async function addTrackingItem(event){
@@ -118,7 +119,7 @@ async function refreshTrackingAdminList(){
           ? category.key==='movies'?'':`<button class="button ghost" type="button" data-tracking-start data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}">in progress</button>`
           : `<button class="button ghost" type="button" data-tracking-waitlist data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}">waitlist</button>`;
         const progress=adminTrackingTab==='in_progress'&&['books','animes'].includes(category.key)
-          ? `<form class="tracking-admin-progress" data-tracking-progress-form data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}"><label><span>${category.key==='books'?'pages read':'episodes watched'}</span><input name="current" type="number" min="0" ${item.progressTotal?`max="${item.progressTotal}"`:''} value="${item.progressCurrent??0}" aria-label="${category.key==='books'?'Pages read':'Episodes watched'}" required></label><label><span>total</span><input name="total" type="number" min="1" value="${item.progressTotal??''}" aria-label="Total ${category.key==='books'?'pages':'episodes'}"></label><button class="button ghost" type="submit">save progress</button></form>`
+          ? `<form class="tracking-admin-progress" data-tracking-progress-form data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}"><label><span>${category.key==='books'?'pages read':'episodes watched'}</span><input name="current" type="number" min="0" value="${item.progressCurrent??0}" aria-label="${category.key==='books'?'Pages read':'Episodes watched'}" required></label><label><span>total</span><input name="total" type="number" min="1" value="${item.progressTotal??''}" aria-label="Total ${category.key==='books'?'pages':'episodes'}"></label><button class="button ghost" type="submit">save progress</button></form>`
           : '';
         return `<article class="tracking-admin-item">${image}<div class="tracking-admin-item-copy"><strong>${escapeHtml(item.title)}</strong>${item.detail?`<small>${escapeHtml(item.detail)}</small>`:''}</div><div class="tracking-admin-item-actions">${controls}<button class="button danger" type="button" data-tracking-delete data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}" data-title="${escapeHtml(item.title)}">delete</button></div>${progress}</article>`;
       }).join(''):'<p class="tracking-empty">Nothing here yet.</p>';
@@ -145,6 +146,19 @@ async function handleTrackingAdminAction(event){
       message('admin-message','Removed from tracking.','success');
     }
   }catch(error){message('admin-message',error.message,'error');}
+}
+async function refreshTrackingMetadata(event){
+  const button=event.currentTarget;
+  button.disabled=true;
+  message('tracking-refresh-message','Refreshing details for books, movies, and games...');
+  try{
+    const result=await api('/api/tracking/refresh-metadata',{method:'POST'});
+    await refreshTrackingAdminList();
+    const parts=[`${result.updated} refreshed`,`${result.skipped} skipped`];
+    if(result.failed)parts.push(`${result.failed} failed`);
+    message('tracking-refresh-message',`${parts.join(', ')}. A new static snapshot was requested.`,'success');
+  }catch(error){message('tracking-refresh-message',error.message,'error');}
+  finally{button.disabled=false;}
 }
 async function saveTrackingProgress(event){
   const form=event.target;

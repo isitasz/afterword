@@ -56,9 +56,20 @@ CREATE TABLE IF NOT EXISTS media_tracking (
  started_at TIMESTAMPTZ, completed_at TIMESTAMPTZ,
  PRIMARY KEY (category, media_id),
  CHECK (progress_current IS NULL OR progress_current >= 0),
- CHECK (progress_total IS NULL OR progress_total > 0),
- CHECK (progress_current IS NULL OR progress_total IS NULL OR progress_current <= progress_total)
+ CHECK (progress_total IS NULL OR progress_total > 0)
 );
+DO $$
+DECLARE constraint_name TEXT;
+BEGIN
+ FOR constraint_name IN
+  SELECT conname FROM pg_constraint
+  WHERE conrelid='media_tracking'::regclass AND contype='c'
+   AND pg_get_constraintdef(oid) ILIKE '%progress_current%progress_total%'
+   AND pg_get_constraintdef(oid) LIKE '%<=%'
+ LOOP
+  EXECUTE format('ALTER TABLE media_tracking DROP CONSTRAINT %I', constraint_name);
+ END LOOP;
+END $$;
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS title TEXT;
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS image TEXT;
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS detail TEXT;
@@ -66,6 +77,7 @@ CREATE INDEX IF NOT EXISTS media_tracking_status_category_idx ON media_tracking(
 INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (2) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (3) ON CONFLICT DO NOTHING;
+INSERT INTO schema_migrations(version) VALUES (4) ON CONFLICT DO NOTHING;
 `
 
 func normalizeDatabaseURL(raw string) (string, error) {

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -20,16 +21,16 @@ var trackingStatuses = map[string]bool{"waitlist": true, "in_progress": true}
 
 const trackedUnionSQL = `
 SELECT 'books' AS category,m.id AS media_id,COALESCE(t.title,m.title) AS title,COALESCE(t.image,CASE WHEN m.cover_data IS NOT NULL THEN '/api/books/' || m.id || '/cover' ELSE m.cover END) AS image,COALESCE(t.detail,''),
-	 t.status,t.progress_current,t.progress_total,(t.title IS NOT NULL) AS is_custom,t.updated_at
+	 t.status,t.progress_current,t.progress_total,(t.title IS NOT NULL) AS is_custom,t.updated_at,t.created_at
 FROM books m JOIN media_tracking t ON t.category='books' AND t.media_id=m.id
 UNION ALL
-SELECT 'movies',m.id,COALESCE(t.title,m.title),COALESCE(t.image,m.poster),COALESCE(t.detail,''),t.status,t.progress_current,t.progress_total,(t.title IS NOT NULL),t.updated_at FROM movies m JOIN media_tracking t ON t.category='movies' AND t.media_id=m.id
+SELECT 'movies',m.id,COALESCE(t.title,m.title),COALESCE(t.image,m.poster),COALESCE(t.detail,''),t.status,t.progress_current,t.progress_total,(t.title IS NOT NULL),t.updated_at,t.created_at FROM movies m JOIN media_tracking t ON t.category='movies' AND t.media_id=m.id
 UNION ALL
-SELECT 'games',m.id,COALESCE(t.title,m.title),COALESCE(t.image,m.poster),COALESCE(t.detail,''),t.status,t.progress_current,t.progress_total,(t.title IS NOT NULL),t.updated_at FROM games m JOIN media_tracking t ON t.category='games' AND t.media_id=m.id
+SELECT 'games',m.id,COALESCE(t.title,m.title),COALESCE(t.image,m.poster),COALESCE(t.detail,''),t.status,t.progress_current,t.progress_total,(t.title IS NOT NULL),t.updated_at,t.created_at FROM games m JOIN media_tracking t ON t.category='games' AND t.media_id=m.id
 UNION ALL
-SELECT 'animes',m.id,COALESCE(t.title,m.title),COALESCE(t.image,m.poster),COALESCE(t.detail,''),t.status,t.progress_current,t.progress_total,(t.title IS NOT NULL),t.updated_at FROM animes m JOIN media_tracking t ON t.category='animes' AND t.media_id=m.id
+SELECT 'animes',m.id,COALESCE(t.title,m.title),COALESCE(t.image,m.poster),COALESCE(t.detail,''),t.status,t.progress_current,t.progress_total,(t.title IS NOT NULL),t.updated_at,t.created_at FROM animes m JOIN media_tracking t ON t.category='animes' AND t.media_id=m.id
 UNION ALL
-SELECT t.category,t.media_id,t.title,COALESCE(t.image,''),COALESCE(t.detail,''),t.status,t.progress_current,t.progress_total,TRUE,t.updated_at
+SELECT t.category,t.media_id,t.title,COALESCE(t.image,''),COALESCE(t.detail,''),t.status,t.progress_current,t.progress_total,TRUE,t.updated_at,t.created_at
 FROM media_tracking t WHERE t.title IS NOT NULL`
 
 type rowScanner interface {
@@ -39,8 +40,8 @@ type rowScanner interface {
 func scanTrackedMedia(scanner rowScanner) (TrackedMedia, error) {
 	var item TrackedMedia
 	var current, total pgtype.Int4
-	var updated time.Time
-	err := scanner.Scan(&item.Category, &item.MediaID, &item.Title, &item.Image, &item.Detail, &item.Status, &current, &total, &item.IsCustom, &updated)
+	var updated, created time.Time
+	err := scanner.Scan(&item.Category, &item.MediaID, &item.Title, &item.Image, &item.Detail, &item.Status, &current, &total, &item.IsCustom, &updated, &created)
 	if err != nil {
 		return item, err
 	}
@@ -59,12 +60,87 @@ func scanTrackedMedia(scanner rowScanner) (TrackedMedia, error) {
 	if item.Category == "movies" && item.Status == "in_progress" {
 		item.Status = "waitlist"
 	}
+	if item.Category == "books" {
+		item.Detail = simplifyBookTrackingDetail(item.Detail)
+	}
+	if item.Category == "movies" {
+		item.Detail = translateMovieGenres(item.Detail)
+	}
 	item.UpdatedAt = updated.Format(time.RFC3339)
 	return item, nil
 }
 
+func simplifyBookTrackingDetail(detail string) string {
+	var author, pages string
+	for _, value := range strings.Split(detail, " · ") {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if strings.HasSuffix(strings.ToLower(value), " pages") {
+			pages = value
+			continue
+		}
+		if len(value) == 4 {
+			if _, err := strconv.Atoi(value); err == nil {
+				continue
+			}
+		}
+		if author == "" {
+			author = value
+		}
+	}
+	return joinTrackingDetails(author, pages)
+}
+
+func translateMovieGenres(detail string) string {
+	translations := map[string]string{
+		"ação": "Action", "aventura": "Adventure", "animação": "Animation", "comédia": "Comedy",
+		"crime": "Crime", "documentário": "Documentary", "drama": "Drama", "família": "Family",
+		"fantasia": "Fantasy", "história": "History", "terror": "Horror", "música": "Music",
+		"mistério": "Mystery", "romance": "Romance", "ficção científica": "Science Fiction",
+		"cinema tv": "TV Movie", "filme para tv": "TV Movie", "thriller": "Thriller",
+		"guerra": "War", "faroeste": "Western",
+	}
+	parts := strings.Split(detail, " · ")
+	for i, part := range parts {
+		genres := strings.Split(part, ",")
+		for j, genre := range genres {
+			if english, ok := translations[strings.ToLower(strings.TrimSpace(genre))]; ok {
+				genres[j] = english
+			}
+		}
+		parts[i] = strings.Join(genres, ", ")
+	}
+	return joinTrackingDetails(parts...)
+}
+
+func (a *App) refreshedTrackingDetail(ctx context.Context, category, title string) string {
+	switch category {
+	case "books":
+		metadata := a.searchBook(ctx, title)
+		pages := ""
+		if metadata.Pages > 0 {
+			pages = strconv.Itoa(metadata.Pages) + " pages"
+		}
+		return joinTrackingDetails(metadata.Author, pages)
+	case "games":
+		if metadata, ok := a.searchRawg(ctx, title); ok {
+			return metadata.Detail
+		}
+	case "movies":
+		if metadata, ok := a.searchMovie(ctx, title); ok {
+			if metadata.Genre == "" && metadata.Director == "" {
+				return ""
+			}
+			return joinTrackingDetails(metadata.Year, metadata.Genre, metadata.Director)
+		}
+	}
+	return ""
+}
+
 func (a *App) getTracked(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), trackedUnionSQL+" ORDER BY 1,3")
+	rows, err := a.db.Query(r.Context(), trackedUnionSQL+" ORDER BY 1,11,2")
 	if err != nil {
 		a.databaseError(w, err)
 		return
@@ -143,7 +219,7 @@ func (a *App) createTracked(w http.ResponseWriter, r *http.Request) {
 			pages := metadata.Pages
 			progressTotal = &pages
 		}
-		detail = joinTrackingDetails(metadata.Author, metadata.Year, metadata.Genre, pageCount)
+		detail = joinTrackingDetails(metadata.Author, pageCount)
 	case "games":
 		if metadata, ok := a.searchRawg(metadataCtx, request.Title); ok {
 			image = firstNonempty(image, metadata.Poster)
@@ -181,6 +257,86 @@ VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),'waitlist',$6,NOW(),NOW())`, categor
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (a *App) refreshTrackingMetadata(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.db.Query(r.Context(), `SELECT category,media_id,title FROM media_tracking
+WHERE title IS NOT NULL AND category IN ('books','movies','games') ORDER BY created_at`)
+	if err != nil {
+		a.databaseError(w, err)
+		return
+	}
+	type refreshItem struct{ category, id, title string }
+	items := make([]refreshItem, 0)
+	for rows.Next() {
+		var item refreshItem
+		if err := rows.Scan(&item.category, &item.id, &item.title); err != nil {
+			rows.Close()
+			a.databaseError(w, err)
+			return
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		a.databaseError(w, err)
+		return
+	}
+	rows.Close()
+
+	type refreshResult struct {
+		updated bool
+		failed  bool
+	}
+	jobs := make(chan refreshItem)
+	results := make(chan refreshResult, len(items))
+	workers := min(4, len(items))
+	var wait sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			for item := range jobs {
+				lookupCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+				detail := a.refreshedTrackingDetail(lookupCtx, item.category, item.title)
+				cancel()
+				if detail == "" {
+					results <- refreshResult{}
+					continue
+				}
+				command, err := a.db.Exec(r.Context(), `UPDATE media_tracking SET detail=$3,updated_at=NOW()
+WHERE category=$1 AND media_id=$2 AND title=$4`, item.category, item.id, detail, item.title)
+				if err != nil {
+					a.logger.Error("waitlist metadata refresh failed", "category", item.category, "error", err)
+					results <- refreshResult{failed: true}
+					continue
+				}
+				results <- refreshResult{updated: command.RowsAffected() > 0}
+			}
+		}()
+	}
+	for _, item := range items {
+		jobs <- item
+	}
+	close(jobs)
+	wait.Wait()
+	close(results)
+
+	updated, skipped, failed := 0, 0, 0
+	for result := range results {
+		switch {
+		case result.failed:
+			failed++
+		case result.updated:
+			updated++
+		default:
+			skipped++
+		}
+	}
+	if len(items) > 0 {
+		a.publishSnapshot(r.Context())
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"updated": updated, "skipped": skipped, "failed": failed})
+}
+
 func (a *App) saveTracked(w http.ResponseWriter, r *http.Request) {
 	category, id := r.PathValue("category"), r.PathValue("id")
 	table, ok := trackingCategories[category]
@@ -208,8 +364,8 @@ func (a *App) saveTracked(w http.ResponseWriter, r *http.Request) {
 		request.Current = nil
 		request.Total = nil
 	}
-	if request.Current != nil && *request.Current < 0 || request.Total != nil && *request.Total <= 0 || request.Current != nil && request.Total != nil && *request.Current > *request.Total {
-		writeError(w, 400, "Progress values must be non-negative and current progress cannot exceed the total.")
+	if request.Current != nil && *request.Current < 0 || request.Total != nil && *request.Total <= 0 {
+		writeError(w, 400, "Progress must be non-negative and a total must be positive.")
 		return
 	}
 	query := `INSERT INTO media_tracking(category,media_id,title,image,status,progress_current,progress_total,started_at,completed_at,updated_at)

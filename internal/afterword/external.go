@@ -248,10 +248,9 @@ func (a *App) searchRawg(ctx context.Context, title string) (gameMetadata, bool)
 	u := "https://api.rawg.io/api/games?search=" + url.QueryEscape(title) + "&key=" + url.QueryEscape(key)
 	var result struct {
 		Results []struct {
-			Slug     string `json:"slug"`
-			Image    string `json:"background_image"`
-			Released string `json:"released"`
-			Genres   []struct {
+			Slug   string `json:"slug"`
+			Image  string `json:"background_image"`
+			Genres []struct {
 				Name string `json:"name"`
 			} `json:"genres"`
 		} `json:"results"`
@@ -272,10 +271,62 @@ func (a *App) searchRawg(ctx context.Context, title string) (gameMetadata, bool)
 		}
 		details = append(details, strings.Join(genres, ", "))
 	}
-	if item.Released != "" {
-		details = append(details, item.Released)
+	price := a.searchSteamPrice(ctx, title)
+	if price == "" {
+		price = "unavailable"
 	}
+	details = append(details, "Steam price: "+price)
 	return gameMetadata{Poster: item.Image, Link: link, Detail: strings.Join(details, " · ")}, true
+}
+
+func (a *App) searchSteamPrice(ctx context.Context, title string) string {
+	// Steam does not document this storefront lookup API; treat it as best-effort metadata.
+	searchURL := "https://store.steampowered.com/api/storesearch/?term=" + url.QueryEscape(title) + "&l=english&cc=br"
+	var search struct {
+		Items []struct {
+			ID   int    `json:"id"`
+			Name string `json:"name"`
+		} `json:"items"`
+	}
+	if !a.fetchJSON(ctx, searchURL, &search) {
+		return ""
+	}
+	bestID := 0
+	bestScore := 0.0
+	for _, item := range search.Items {
+		score := titleScore(title, item.Name)
+		if item.ID > 0 && score > bestScore {
+			bestID = item.ID
+			bestScore = score
+		}
+	}
+	if bestID == 0 || bestScore < .85 {
+		return ""
+	}
+	var details map[string]struct {
+		Success bool `json:"success"`
+		Data    struct {
+			IsFree        bool `json:"is_free"`
+			PriceOverview *struct {
+				FinalFormatted string `json:"final_formatted"`
+			} `json:"price_overview"`
+		} `json:"data"`
+	}
+	detailURL := "https://store.steampowered.com/api/appdetails/?appids=" + strconv.Itoa(bestID) + "&cc=br&l=english"
+	if !a.fetchJSON(ctx, detailURL, &details) {
+		return ""
+	}
+	item, ok := details[strconv.Itoa(bestID)]
+	if !ok || !item.Success {
+		return ""
+	}
+	if item.Data.IsFree {
+		return "free"
+	}
+	if item.Data.PriceOverview == nil {
+		return ""
+	}
+	return strings.TrimSpace(item.Data.PriceOverview.FinalFormatted)
 }
 
 func (a *App) searchAnime(ctx context.Context, title string) (string, string, bool) {
@@ -403,7 +454,7 @@ func (a *App) searchMovie(ctx context.Context, input string) (movieMetadata, boo
 	director := ""
 	genre := ""
 	if found.ID > 0 {
-		detailURL := "https://api.themoviedb.org/3/movie/" + strconv.Itoa(found.ID) + "?api_key=" + url.QueryEscape(key) + "&language=pt-BR"
+		detailURL := "https://api.themoviedb.org/3/movie/" + strconv.Itoa(found.ID) + "?api_key=" + url.QueryEscape(key) + "&language=en-US"
 		var details struct {
 			Genres []struct {
 				Name string `json:"name"`
@@ -416,7 +467,7 @@ func (a *App) searchMovie(ctx context.Context, input string) (movieMetadata, boo
 			}
 			genre = strings.Join(genres, ", ")
 		}
-		u := "https://api.themoviedb.org/3/movie/" + strconv.Itoa(found.ID) + "/credits?api_key=" + url.QueryEscape(key) + "&language=pt-BR"
+		u := "https://api.themoviedb.org/3/movie/" + strconv.Itoa(found.ID) + "/credits?api_key=" + url.QueryEscape(key) + "&language=en-US"
 		var credits struct {
 			Crew []struct {
 				Name string `json:"name"`

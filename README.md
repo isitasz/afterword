@@ -84,11 +84,11 @@ the catalog keeps separate tables for each category. Personal tracking lives in 
 
 ### personal tracking: `/espera`
 
-The home page links to a public tracking page. Anyone can view the category waitlists, current progress, and choose a random item. In `/admin`, the **waitlist** section can add a title directly, move it between `waitlist` and `in_progress`, or remove it from tracking. Movies remain on the waitlist until they are deleted and added through the regular review form. Numeric progress is available only for books and anime; games can still be marked `in_progress` without a counter. Removing an item leaves catalog entries intact. New waitlist entries try to fetch a cover and basic metadata from the configured providers.
+The home page links to a public tracking page. Anyone can view the category waitlists, current progress, and choose a random item. Items in each category appear in the order they were added. In `/admin`, the **waitlist** section can add a title directly, move it between `waitlist` and `in_progress`, or remove it from tracking. Movies remain on the waitlist until they are deleted and added through the regular review form. Numeric progress is available only for books and anime; games can still be marked `in_progress` without a counter. Removing an item leaves catalog entries intact. New waitlist entries try to fetch a cover and basic metadata from the configured providers. Movie genres are requested in English; book details show only author and pages. Games show genre and the Brazilian Steam price when an exact Steam match is available. Use **refresh book, movie, and game details** to update existing entries after metadata rules change; anime metadata is left alone.
 
 ### static catalog and tracking snapshots
 
-for deployment, a script requests all four catalogs and the tracking list from the API and generates static JSON files. it also copies book covers stored in PostgreSQL into static files for the deployment. the cover images themselves are stored as image data (bytes in `BYTEA`), not as local file paths.
+for deployment, a script requests all four catalogs and the tracking list from the API and generates static JSON files. the tracking JSON is served without CDN caching so each completed deployment becomes visible immediately. the script also copies book covers stored in PostgreSQL into static files for the deployment. the cover images themselves are stored as image data (bytes in `BYTEA`), not as local file paths.
 
 after a catalog item or tracking entry is created, edited, deleted, or moved between waitlist and in progress, the API triggers the existing `VERCEL_DEPLOY_HOOK`. Vercel builds updated snapshots, while the previous deployment remains available. public browsing does not need to call the API. the admin panel and the build process still use it. the Render service logs a warning if the hook is missing and logs when Vercel accepts a deployment request; a successful hook response confirms the request, while the Vercel deployment log confirms whether snapshot generation finished.
 
@@ -172,6 +172,7 @@ The deployed API is Go. It keeps the existing route paths and JSON field names s
 | GET | `/api/tracking` | Lists tracked catalog and standalone waitlist items |
 | GET | `/api/tracking/random/{category}` | Selects a random waitlist item in one category |
 | POST | `/api/tracking/{category}` | Adds a standalone title to a category waitlist and looks up available metadata; admin session required |
-| PUT | `/api/tracking/{category}/{mediaId}` | Moves an item between waitlist and in progress, or updates progress; admin session required |
+| POST | `/api/tracking/refresh-metadata` | Refreshes waitlist details for books, movies, and games; admin session required |
+| PUT | `/api/tracking/{category}/{mediaId}` | Moves an item between waitlist and in progress, or updates progress; books and anime can exceed the estimated total; admin session required |
 | DELETE | `/api/tracking/{category}/{mediaId}` | Removes an item from tracking without deleting a catalog entry; admin session required |
 
