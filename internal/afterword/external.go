@@ -275,7 +275,7 @@ func (a *App) searchRawg(ctx context.Context, title string) (gameMetadata, bool)
 	if price == "" {
 		price = "unavailable"
 	}
-	details = append(details, "Steam price: "+price)
+	details = append(details, price)
 	return gameMetadata{Poster: item.Image, Link: link, Detail: strings.Join(details, " · ")}, true
 }
 

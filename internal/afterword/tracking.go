@@ -63,6 +63,9 @@ func scanTrackedMedia(scanner rowScanner) (TrackedMedia, error) {
 	if item.Category == "books" {
 		item.Detail = simplifyBookTrackingDetail(item.Detail)
 	}
+	if item.Category == "games" {
+		item.Detail = simplifyGameTrackingDetail(item.Detail)
+	}
 	if item.Category == "movies" {
 		item.Detail = simplifyMovieTrackingDetail(item.Detail)
 	}
@@ -429,6 +432,18 @@ func simplifyMovieTrackingDetail(detail string) string {
 		}
 	}
 	return joinTrackingDetails(year, genres)
+}
+
+func simplifyGameTrackingDetail(detail string) string {
+	parts := strings.Split(detail, " · ")
+	for i, part := range parts {
+		part = strings.TrimSpace(part)
+		if strings.HasPrefix(strings.ToLower(part), "steam price:") {
+			part = strings.TrimSpace(part[len("steam price:"):])
+		}
+		parts[i] = part
+	}
+	return joinTrackingDetails(parts...)
 }
 
 func (a *App) deleteTracked(w http.ResponseWriter, r *http.Request) {
