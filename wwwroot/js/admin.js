@@ -57,14 +57,18 @@ document.getElementById('logout').addEventListener('click',async()=>{try{await a
 
 function renderNav(){
   const nav=document.getElementById('admin-nav');
-  nav.innerHTML=[...Object.entries(mediaTypes).map(([key,type])=>`<button type="button" data-section="${key}">${type.label}</button>`),'<button type="button" data-section="settings">⚙️ settings</button>'].join('');
+  nav.innerHTML=[...Object.entries(mediaTypes).map(([key,type])=>`<button type="button" data-section="${key}">${type.label}</button>`),'<button type="button" data-section="tracking">waitlist</button>','<button type="button" data-section="settings">⚙️ settings</button>'].join('');
   nav.addEventListener('click',event=>{const button=event.target.closest('[data-section]');if(button)showSection(button.dataset.section);});
 }
 async function showSection(section){
   activeSection=section;editing=null;message('admin-message');
   document.querySelectorAll('#admin-nav button').forEach(button=>button.classList.toggle('active',button.dataset.section===section));
   if(section==='settings'){await renderSettings();return;}
+  if(section==='tracking'){renderTrackingSection();return;}
   await renderMediaSection(section);
+}
+function renderTrackingSection(){
+  document.getElementById('admin-content').innerHTML=`<section class="admin-panel"><h2>waitlist</h2><p class="settings-note">Add titles directly to the waitlist, then move them to in progress or completed when you start or finish them.</p><iframe class="tracking-admin-frame" title="waitlist manager" src="/espera?embed=1"></iframe></section>`;
 }
 function fieldMarkup(field){
   if(field.type==='checkbox')return `<label class="check-field"><input name="${field.name}" type="checkbox"> ${field.label}</label>`;

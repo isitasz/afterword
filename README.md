@@ -169,7 +169,8 @@ The deployed API is Go. It keeps the existing route paths and JSON field names s
 | GET | `/api/admin/session` | Checks the current session |
 | POST | `/api/admin/logout` | Ends the session |
 | GET / PUT | `/api/admin/settings` | Reads and saves API key settings |
-| GET | `/api/tracking` | Lists tracked catalog items |
+| GET | `/api/tracking` | Lists tracked catalog and standalone waitlist items |
 | GET | `/api/tracking/random/{category}` | Selects a random waitlist item in one category |
-| PUT | `/api/tracking/{category}/{mediaId}` | Adds an item to the waitlist or changes its status/progress; admin session required |
+| POST | `/api/tracking/{category}` | Adds a standalone title to a category waitlist; admin session required |
+| PUT | `/api/tracking/{category}/{mediaId}` | Changes the status or progress of a catalog or standalone waitlist item; admin session required |
 

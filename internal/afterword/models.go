@@ -54,6 +54,7 @@ type TrackedMedia struct {
 	MediaID         string `json:"mediaId"`
 	Title           string `json:"title"`
 	Image           string `json:"image"`
+	IsCustom        bool   `json:"isCustom"`
 	Status          string `json:"status"`
 	ProgressCurrent *int   `json:"progressCurrent"`
 	ProgressTotal   *int   `json:"progressTotal"`

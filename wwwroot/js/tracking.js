@@ -77,8 +77,11 @@ function trackedCard(category, entry, tab) {
           ${tab === 'in_progress' ? `<button class="button ghost" type="button" data-waitlist data-category="${category.key}" data-id="${esc(entry.mediaId)}">waitlist</button><button class="button ghost" type="button" data-complete data-category="${category.key}" data-id="${esc(entry.mediaId)}">complete</button>` : ''}
           <button class="button ghost" type="button" data-drop data-category="${category.key}" data-id="${esc(entry.mediaId)}">drop</button>
         </div>` : '';
+  const cover = entry.isCustom
+    ? `<div class="tracking-cover">${coverMarkup(item)}</div>`
+    : `<a class="tracking-cover" href="${category.page}" aria-label="Open ${esc(category.label)} catalog">${coverMarkup(item)}</a>`;
   return `<article class="tracking-card ${randomItem?.category === category.key && randomItem?.mediaId === entry.mediaId ? 'picked' : ''}">
-      <a class="tracking-cover" href="${category.page}" aria-label="Open ${esc(category.label)} catalog">${coverMarkup(item)}</a>
+      ${cover}
       <div class="tracking-card-body"><small class="tracking-status">${statusLabel[entry.status] || ''}</small><h3>${esc(entry.title)}</h3>
         ${progressMarkup}
         ${actions}
@@ -92,19 +95,12 @@ function renderColumn(category) {
   if (activeTab === 'waitlist') {
     let addForm = '';
     if (isAdmin) {
-      const available = (catalogs[category.key] || []).filter(media => {
-        const entry = tracked.find(item => item.category === category.key && item.mediaId === String(media.id));
-        return !entry || ['completed', 'dropped'].includes(entry.status);
-      });
       addForm = `<form class="tracking-add" data-add-form data-category="${category.key}">
-        <label class="sr-only" for="add-${category.key}">Choose a ${category.singular} from your catalog</label>
-        <select id="add-${category.key}" name="mediaId" ${available.length ? '' : 'disabled'}>
-          <option value="">${available.length ? `Add ${category.singular}…` : 'All catalog items are tracked'}</option>
-          ${available.map(item => {
-            const entry = tracked.find(trackedItem => trackedItem.category === category.key && trackedItem.mediaId === String(item.id));
-            return `<option value="${esc(item.id)}">${esc(item.title)}${entry ? ' · return to waitlist' : ''}</option>`;
-          }).join('')}
-        </select><button class="button ghost" type="submit" ${available.length ? '' : 'disabled'}>add</button>
+        <label class="sr-only" for="add-title-${category.key}">New ${category.singular} title</label>
+        <input id="add-title-${category.key}" name="title" type="text" maxlength="300" placeholder="add a ${category.singular} title…" required>
+        <label class="sr-only" for="add-image-${category.key}">Optional image URL</label>
+        <input id="add-image-${category.key}" name="image" type="url" placeholder="image url (optional)">
+        <button class="button ghost" type="submit">add to waitlist</button>
       </form>`;
     }
     picker = `${addForm}<button class="button primary tracking-random" type="button" data-random="${category.key}">pick random ${category.singular}</button>
@@ -170,9 +166,17 @@ document.getElementById('tracking-columns').addEventListener('submit', async eve
   const form = event.target;
   if (form.matches('[data-add-form]')) {
     event.preventDefault();
-    const mediaId = new FormData(form).get('mediaId');
-    if (!mediaId) return;
-    try { await save(form.dataset.category, mediaId, 'waitlist'); }
+    const values = new FormData(form);
+    const title = String(values.get('title') || '').trim();
+    if (!title) return;
+    try {
+      await api(`/api/tracking/${form.dataset.category}`, {
+        method:'POST', body:JSON.stringify({title, image:String(values.get('image') || '').trim()})
+      });
+      form.reset();
+      await refresh();
+      showMessage('Added to waitlist.', 'success');
+    }
     catch (error) { showMessage(error.message, 'error'); }
   } else if (form.matches('[data-progress-form]')) {
     event.preventDefault();
@@ -187,6 +191,7 @@ document.getElementById('tracking-columns').addEventListener('submit', async eve
 async function showTracking() {
   const app = document.getElementById('tracking-app');
   app.classList.remove('hidden');
+  if (new URLSearchParams(window.location.search).has('embed')) document.body.classList.add('tracking-embedded');
   try {
     const session = await api('/api/admin/session');
     isAdmin = Boolean(session.authenticated);

@@ -1,9 +1,13 @@
 package afterword
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -13,19 +17,45 @@ var trackingCategories = map[string]string{"books": "books", "movies": "movies",
 var trackingStatuses = map[string]bool{"waitlist": true, "in_progress": true, "completed": true, "dropped": true}
 
 const trackedUnionSQL = `
-SELECT 'books', m.id, m.title, CASE WHEN m.cover_data IS NOT NULL THEN '/api/books/' || m.id || '/cover' ELSE m.cover END,
- t.status,t.progress_current,t.progress_total,t.updated_at
+SELECT 'books' AS category,m.id AS media_id,COALESCE(t.title,m.title) AS title,COALESCE(t.image,CASE WHEN m.cover_data IS NOT NULL THEN '/api/books/' || m.id || '/cover' ELSE m.cover END) AS image,
+ t.status,t.progress_current,t.progress_total,(t.title IS NOT NULL) AS is_custom,t.updated_at
 FROM books m JOIN media_tracking t ON t.category='books' AND t.media_id=m.id
 UNION ALL
-SELECT 'movies',m.id,m.title,m.poster,t.status,t.progress_current,t.progress_total,t.updated_at FROM movies m JOIN media_tracking t ON t.category='movies' AND t.media_id=m.id
+SELECT 'movies',m.id,COALESCE(t.title,m.title),COALESCE(t.image,m.poster),t.status,t.progress_current,t.progress_total,(t.title IS NOT NULL),t.updated_at FROM movies m JOIN media_tracking t ON t.category='movies' AND t.media_id=m.id
 UNION ALL
-SELECT 'games',m.id,m.title,m.poster,t.status,t.progress_current,t.progress_total,t.updated_at FROM games m JOIN media_tracking t ON t.category='games' AND t.media_id=m.id
+SELECT 'games',m.id,COALESCE(t.title,m.title),COALESCE(t.image,m.poster),t.status,t.progress_current,t.progress_total,(t.title IS NOT NULL),t.updated_at FROM games m JOIN media_tracking t ON t.category='games' AND t.media_id=m.id
 UNION ALL
-SELECT 'animes',m.id,m.title,m.poster,t.status,t.progress_current,t.progress_total,t.updated_at FROM animes m JOIN media_tracking t ON t.category='animes' AND t.media_id=m.id
-ORDER BY 1,3`
+SELECT 'animes',m.id,COALESCE(t.title,m.title),COALESCE(t.image,m.poster),t.status,t.progress_current,t.progress_total,(t.title IS NOT NULL),t.updated_at FROM animes m JOIN media_tracking t ON t.category='animes' AND t.media_id=m.id
+UNION ALL
+SELECT t.category,t.media_id,t.title,COALESCE(t.image,''),t.status,t.progress_current,t.progress_total,TRUE,t.updated_at
+FROM media_tracking t WHERE t.title IS NOT NULL`
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanTrackedMedia(scanner rowScanner) (TrackedMedia, error) {
+	var item TrackedMedia
+	var current, total pgtype.Int4
+	var updated time.Time
+	err := scanner.Scan(&item.Category, &item.MediaID, &item.Title, &item.Image, &item.Status, &current, &total, &item.IsCustom, &updated)
+	if err != nil {
+		return item, err
+	}
+	if current.Valid {
+		value := int(current.Int32)
+		item.ProgressCurrent = &value
+	}
+	if total.Valid {
+		value := int(total.Int32)
+		item.ProgressTotal = &value
+	}
+	item.UpdatedAt = updated.Format(time.RFC3339)
+	return item, nil
+}
 
 func (a *App) getTracked(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), trackedUnionSQL)
+	rows, err := a.db.Query(r.Context(), trackedUnionSQL+" ORDER BY 1,3")
 	if err != nil {
 		a.databaseError(w, err)
 		return
@@ -33,22 +63,11 @@ func (a *App) getTracked(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := make([]TrackedMedia, 0)
 	for rows.Next() {
-		var item TrackedMedia
-		var current, total pgtype.Int4
-		var updated time.Time
-		if err := rows.Scan(&item.Category, &item.MediaID, &item.Title, &item.Image, &item.Status, &current, &total, &updated); err != nil {
+		item, err := scanTrackedMedia(rows)
+		if err != nil {
 			a.databaseError(w, err)
 			return
 		}
-		if current.Valid {
-			value := int(current.Int32)
-			item.ProgressCurrent = &value
-		}
-		if total.Valid {
-			value := int(total.Int32)
-			item.ProgressTotal = &value
-		}
-		item.UpdatedAt = updated.Format(time.RFC3339)
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -60,20 +79,12 @@ func (a *App) getTracked(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) randomTracked(w http.ResponseWriter, r *http.Request) {
 	category := r.PathValue("category")
-	table, ok := trackingCategories[category]
-	if !ok {
+	if _, ok := trackingCategories[category]; !ok {
 		writeError(w, 400, "Unknown media category.")
 		return
 	}
-	image := "m.poster"
-	if category == "books" {
-		image = "CASE WHEN m.cover_data IS NOT NULL THEN '/api/books/' || m.id || '/cover' ELSE m.cover END"
-	}
-	query := "SELECT $1,m.id,m.title," + image + ",t.status,t.progress_current,t.progress_total,t.updated_at FROM " + table + " m JOIN media_tracking t ON t.category=$1 AND t.media_id=m.id WHERE t.status='waitlist' ORDER BY random() LIMIT 1"
-	var item TrackedMedia
-	var current, total pgtype.Int4
-	var updated time.Time
-	err := a.db.QueryRow(r.Context(), query, category).Scan(&item.Category, &item.MediaID, &item.Title, &item.Image, &item.Status, &current, &total, &updated)
+	query := "SELECT * FROM (" + trackedUnionSQL + ") tracked WHERE category=$1 AND status='waitlist' ORDER BY random() LIMIT 1"
+	item, err := scanTrackedMedia(a.db.QueryRow(r.Context(), query, category))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			w.WriteHeader(http.StatusNoContent)
@@ -82,16 +93,45 @@ func (a *App) randomTracked(w http.ResponseWriter, r *http.Request) {
 		a.databaseError(w, err)
 		return
 	}
-	if current.Valid {
-		value := int(current.Int32)
-		item.ProgressCurrent = &value
-	}
-	if total.Valid {
-		value := int(total.Int32)
-		item.ProgressTotal = &value
-	}
-	item.UpdatedAt = updated.Format(time.RFC3339)
 	writeJSON(w, 200, item)
+}
+
+func (a *App) createTracked(w http.ResponseWriter, r *http.Request) {
+	category := r.PathValue("category")
+	if _, ok := trackingCategories[category]; !ok {
+		writeError(w, 400, "Unknown media category.")
+		return
+	}
+	var request struct {
+		Title string `json:"title"`
+		Image string `json:"image"`
+	}
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	request.Title = strings.TrimSpace(request.Title)
+	request.Image = strings.TrimSpace(request.Image)
+	if request.Title == "" || utf8.RuneCountInString(request.Title) > 300 {
+		writeError(w, 400, "Enter a title with no more than 300 characters.")
+		return
+	}
+	if request.Image != "" && !strings.HasPrefix(strings.ToLower(request.Image), "https://") && !strings.HasPrefix(request.Image, "/api/") {
+		writeError(w, 400, "Image must use an https URL or an /api/ path.")
+		return
+	}
+	var randomID [16]byte
+	if _, err := rand.Read(randomID[:]); err != nil {
+		writeError(w, 500, "Could not create a waitlist item.")
+		return
+	}
+	id := "custom-" + hex.EncodeToString(randomID[:])
+	_, err := a.db.Exec(r.Context(), `INSERT INTO media_tracking(category,media_id,title,image,status,created_at,updated_at)
+VALUES($1,$2,$3,NULLIF($4,''),'waitlist',NOW(),NOW())`, category, id, request.Title, request.Image)
+	if err != nil {
+		a.databaseError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *App) saveTracked(w http.ResponseWriter, r *http.Request) {
@@ -117,10 +157,12 @@ func (a *App) saveTracked(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "Progress values must be non-negative and current progress cannot exceed the total.")
 		return
 	}
-	query := `INSERT INTO media_tracking(category,media_id,status,progress_current,progress_total,started_at,completed_at,updated_at)
-SELECT $1,$2,$3,$4,$5,CASE WHEN $3='in_progress' THEN NOW() END,CASE WHEN $3='completed' THEN NOW() END,NOW()
+	query := `INSERT INTO media_tracking(category,media_id,title,image,status,progress_current,progress_total,started_at,completed_at,updated_at)
+SELECT $1,$2,NULL,NULL,$3,$4,$5,CASE WHEN $3='in_progress' THEN NOW() END,CASE WHEN $3='completed' THEN NOW() END,NOW()
 WHERE EXISTS(SELECT 1 FROM ` + table + ` WHERE id=$2)
+   OR EXISTS(SELECT 1 FROM media_tracking WHERE category=$1 AND media_id=$2 AND title IS NOT NULL)
 ON CONFLICT(category,media_id) DO UPDATE SET status=EXCLUDED.status,progress_current=EXCLUDED.progress_current,progress_total=EXCLUDED.progress_total,
+title=COALESCE(EXCLUDED.title,media_tracking.title),image=COALESCE(EXCLUDED.image,media_tracking.image),
 started_at=CASE WHEN EXCLUDED.status='in_progress' AND media_tracking.started_at IS NULL THEN NOW() ELSE media_tracking.started_at END,
 completed_at=CASE WHEN EXCLUDED.status='completed' THEN COALESCE(media_tracking.completed_at,NOW()) ELSE NULL END,updated_at=NOW()`
 	command, err := a.db.Exec(r.Context(), query, category, id, request.Status, request.Current, request.Total)
@@ -129,7 +171,7 @@ completed_at=CASE WHEN EXCLUDED.status='completed' THEN COALESCE(media_tracking.
 		return
 	}
 	if command.RowsAffected() == 0 {
-		writeError(w, 404, "This media item does not exist in the catalog.")
+		writeError(w, 404, "This media item does not exist in the catalog or waitlist.")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
