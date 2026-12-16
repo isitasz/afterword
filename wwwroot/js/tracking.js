@@ -10,6 +10,7 @@ let tracked = [];
 let catalogs = {};
 let activeTab = 'waitlist';
 let randomItem = null;
+let isAdmin = false;
 
 async function api(url, options={}) {
   const response = await fetch(url, {
@@ -18,9 +19,15 @@ async function api(url, options={}) {
     headers:{...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers || {})},
     cache:'no-store'
   });
-  if (response.status === 401 && url !== '/api/admin/login') {
-    const error = new Error('Please sign in to view your lists.');
+  if (response.status === 401) {
+    const error = new Error(url === '/api/admin/login'
+      ? 'The admin login was rejected.'
+      : 'Your admin session is no longer active. Sign in from the admin page to edit these lists.');
     error.status = 401;
+    if (url !== '/api/admin/session') {
+      isAdmin = false;
+      render();
+    }
     throw error;
   }
   if (!response.ok) {
@@ -57,21 +64,24 @@ function trackedCard(category, entry, tab) {
   const total = entry.progressTotal ?? inferredTotal;
   const percentage = total ? Math.min(100, Math.round((Number(current || 0) / Number(total)) * 100)) : 0;
   const progressMarkup = tab === 'in_progress'
-    ? `<form class="tracking-progress" data-progress-form data-category="${category.key}" data-id="${esc(entry.mediaId)}">
+    ? isAdmin
+      ? `<form class="tracking-progress" data-progress-form data-category="${category.key}" data-id="${esc(entry.mediaId)}">
         <label>Progress <span><input name="current" type="number" min="0" ${total ? `max="${Number(total)}"` : ''} value="${esc(current)}" placeholder="0" aria-label="Current ${category.singular} progress"> / <input name="total" type="number" min="1" value="${esc(total)}" placeholder="total" aria-label="Total ${category.singular} progress"></span></label>
         <div class="tracking-meter" role="progressbar" aria-valuenow="${percentage}" aria-valuemin="0" aria-valuemax="100"><span style="width:${percentage}%"></span></div>
         <button class="button ghost" type="submit">save progress</button>
       </form>`
+      : `<div class="tracking-progress-readonly">${total ? `${esc(current || 0)} / ${esc(total)} · ${percentage}%` : 'Progress not recorded'}<div class="tracking-meter" role="progressbar" aria-valuenow="${percentage}" aria-valuemin="0" aria-valuemax="100"><span style="width:${percentage}%"></span></div></div>`
     : '';
+  const actions = isAdmin ? `<div class="tracking-actions">
+          ${tab === 'waitlist' ? `<button class="button ghost" type="button" data-start data-category="${category.key}" data-id="${esc(entry.mediaId)}">start</button>` : ''}
+          ${tab === 'in_progress' ? `<button class="button ghost" type="button" data-waitlist data-category="${category.key}" data-id="${esc(entry.mediaId)}">waitlist</button><button class="button ghost" type="button" data-complete data-category="${category.key}" data-id="${esc(entry.mediaId)}">complete</button>` : ''}
+          <button class="button ghost" type="button" data-drop data-category="${category.key}" data-id="${esc(entry.mediaId)}">drop</button>
+        </div>` : '';
   return `<article class="tracking-card ${randomItem?.category === category.key && randomItem?.mediaId === entry.mediaId ? 'picked' : ''}">
       <a class="tracking-cover" href="${category.page}" aria-label="Open ${esc(category.label)} catalog">${coverMarkup(item)}</a>
       <div class="tracking-card-body"><small class="tracking-status">${statusLabel[entry.status] || ''}</small><h3>${esc(entry.title)}</h3>
         ${progressMarkup}
-        <div class="tracking-actions">
-          ${tab === 'waitlist' ? `<button class="button ghost" type="button" data-start data-category="${category.key}" data-id="${esc(entry.mediaId)}">start</button>` : ''}
-          ${tab === 'in_progress' ? `<button class="button ghost" type="button" data-waitlist data-category="${category.key}" data-id="${esc(entry.mediaId)}">waitlist</button><button class="button ghost" type="button" data-complete data-category="${category.key}" data-id="${esc(entry.mediaId)}">complete</button>` : ''}
-          <button class="button ghost" type="button" data-drop data-category="${category.key}" data-id="${esc(entry.mediaId)}">drop</button>
-        </div>
+        ${actions}
       </div>
     </article>`;
 }
@@ -80,11 +90,13 @@ function renderColumn(category) {
   const cards = items.length ? items.map(item => trackedCard(category, item, activeTab)).join('') : '<p class="tracking-empty">Nothing here yet.</p>';
   let picker = '';
   if (activeTab === 'waitlist') {
-    const available = (catalogs[category.key] || []).filter(media => {
-      const entry = tracked.find(item => item.category === category.key && item.mediaId === String(media.id));
-      return !entry || ['completed', 'dropped'].includes(entry.status);
-    });
-    picker = `<form class="tracking-add" data-add-form data-category="${category.key}">
+    let addForm = '';
+    if (isAdmin) {
+      const available = (catalogs[category.key] || []).filter(media => {
+        const entry = tracked.find(item => item.category === category.key && item.mediaId === String(media.id));
+        return !entry || ['completed', 'dropped'].includes(entry.status);
+      });
+      addForm = `<form class="tracking-add" data-add-form data-category="${category.key}">
         <label class="sr-only" for="add-${category.key}">Choose a ${category.singular} from your catalog</label>
         <select id="add-${category.key}" name="mediaId" ${available.length ? '' : 'disabled'}>
           <option value="">${available.length ? `Add ${category.singular}…` : 'All catalog items are tracked'}</option>
@@ -93,7 +105,9 @@ function renderColumn(category) {
             return `<option value="${esc(item.id)}">${esc(item.title)}${entry ? ' · return to waitlist' : ''}</option>`;
           }).join('')}
         </select><button class="button ghost" type="submit" ${available.length ? '' : 'disabled'}>add</button>
-      </form><button class="button primary tracking-random" type="button" data-random="${category.key}">pick random ${category.singular}</button>
+      </form>`;
+    }
+    picker = `${addForm}<button class="button primary tracking-random" type="button" data-random="${category.key}">pick random ${category.singular}</button>
       ${randomItem?.category === category.key ? `<div class="random-result"><strong>Your pick</strong>${trackedCard(category, randomItem, 'waitlist')}</div>` : ''}`;
   }
   return `<section class="tracking-column"><header><h2>${category.label}</h2><span>${items.length}</span></header>${picker}<div class="tracking-list">${cards}</div></section>`;
@@ -171,39 +185,17 @@ document.getElementById('tracking-columns').addEventListener('submit', async eve
 });
 
 async function showTracking() {
-  const login = document.getElementById('tracking-login');
   const app = document.getElementById('tracking-app');
+  app.classList.remove('hidden');
   try {
     const session = await api('/api/admin/session');
-    if (!session.authenticated) throw new Error('Please sign in.');
+    isAdmin = Boolean(session.authenticated);
   } catch (error) {
-    if (error.status === 401) {
-      app.classList.add('hidden');
-      login.classList.remove('hidden');
-      return;
-    }
-    login.classList.add('hidden');
-    app.classList.remove('hidden');
-    showMessage('The API did not respond. It may be starting after a period of inactivity; reload this page shortly.', 'error');
-    return;
+    isAdmin = false;
+    if (error.status !== 401) showMessage('The API did not respond. It may be starting after a period of inactivity; reload this page shortly.', 'error');
   }
-  login.classList.add('hidden');
-  app.classList.remove('hidden');
   try { await refresh(); }
   catch (error) { showMessage(error.message, 'error'); }
 }
-
-document.getElementById('tracking-login-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const form = new FormData(event.currentTarget);
-  const message = document.getElementById('tracking-login-message');
-  message.textContent = 'Signing in…';
-  try {
-    await api('/api/admin/login', {method:'POST', body:JSON.stringify({username:form.get('username'),password:form.get('password')})});
-    event.currentTarget.reset();
-    message.textContent = '';
-    await showTracking();
-  } catch (error) { message.textContent = error.message; message.className = 'form-message error'; }
-});
 
 showTracking();
