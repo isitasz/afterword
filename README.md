@@ -86,11 +86,11 @@ the catalog keeps separate tables for each category. Personal tracking lives in 
 
 The home page links to a public tracking page. Anyone can view the category waitlists, current progress, and choose a random item. In `/admin`, the **waitlist** section can add a title directly, move it between `waitlist` and `in_progress`, or remove it from tracking. Removing an item leaves catalog entries intact; reviews are added separately through the regular catalog forms. New waitlist entries try to fetch a cover and basic metadata from the configured providers.
 
-### static catalog snapshot
+### static catalog and tracking snapshots
 
-for deployment, a script requests the catalogs from the API and generates static JSON files for all four categories. it also copies book covers stored in PostgreSQL into static files for the deployment. the cover images themselves are stored as image data (bytes in `BYTEA`), not as local file paths.
+for deployment, a script requests all four catalogs and the tracking list from the API and generates static JSON files. it also copies book covers stored in PostgreSQL into static files for the deployment. the cover images themselves are stored as image data (bytes in `BYTEA`), not as local file paths.
 
-after an item is created, edited, deleted, or its cover is refreshed through the admin panel, the API triggers a Vercel Deploy Hook. Vercel builds an updated deployment, while the previous deployment remains available. public browsing does not need to call the API. the admin panel and the build process still use it.
+after a catalog item or tracking entry is created, edited, deleted, or moved between waitlist and in progress, the API triggers a Vercel Deploy Hook. Vercel builds updated snapshots, while the previous deployment remains available. public browsing does not need to call the API. the admin panel and the build process still use it.
 
 games, movies, and anime use image URLs provided by external APIs. the catalog stores those URLs with the metadata instead of copying the images into the database.
 

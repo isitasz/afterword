@@ -9,15 +9,6 @@ let tracked = [];
 let activeTab = 'waitlist';
 let randomItem = null;
 
-async function api(url) {
-  const response = await fetch(url, {credentials:'same-origin', cache:'no-store'});
-  if (!response.ok) {
-    let message = `Error ${response.status}`;
-    try { const body = await response.json(); message = body.message || body.detail || body.title || message; } catch {}
-    throw new Error(message);
-  }
-  return response.status === 204 ? null : response.json();
-}
 function showMessage(text='', kind='') {
   const node = document.getElementById('tracking-message');
   node.textContent = text;
@@ -25,7 +16,7 @@ function showMessage(text='', kind='') {
 }
 function imageFor(item) {
   const url = String(item.image || '').trim();
-  return /^(https:\/\/|\/api\/)/i.test(url) ? esc(url) : '';
+  return /^(https:\/\/|\/(api|catalog-data)\/)/i.test(url) ? esc(url) : '';
 }
 function coverMarkup(item) {
   const url = imageFor(item);
@@ -35,15 +26,19 @@ function trackedCard(category, entry) {
   const current = entry.progressCurrent ?? '';
   const total = entry.progressTotal ?? '';
   const percentage = total ? Math.min(100, Math.round((Number(current || 0) / Number(total)) * 100)) : 0;
+  const unit = category.key === 'books' ? 'pages' : category.key === 'animes' ? 'episodes' : 'items';
+  const progressText = total
+    ? `${esc(current || 0)} / ${esc(total)} ${unit} · ${percentage}%`
+    : current !== '' ? `${esc(current)} ${unit}` : 'Progress not recorded';
   const progressMarkup = entry.status === 'in_progress'
-    ? `<div class="tracking-progress-readonly">${total ? `${esc(current || 0)} / ${esc(total)} · ${percentage}%` : 'Progress not recorded'}<div class="tracking-meter" role="progressbar" aria-valuenow="${percentage}" aria-valuemin="0" aria-valuemax="100"><span style="width:${percentage}%"></span></div></div>`
+    ? `<div class="tracking-progress-readonly">${progressText}<div class="tracking-meter" role="progressbar" aria-valuenow="${percentage}" aria-valuemin="0" aria-valuemax="100"><span style="width:${percentage}%"></span></div></div>`
     : '';
   const cardImage = entry.isCustom
     ? `<div class="tracking-cover">${coverMarkup(entry)}</div>`
     : `<a class="tracking-cover" href="${category.page}" aria-label="Open ${esc(category.label)} catalog">${coverMarkup(entry)}</a>`;
   return `<article class="tracking-card ${randomItem?.category === category.key && randomItem?.mediaId === entry.mediaId ? 'picked' : ''}">
       ${cardImage}
-      <div class="tracking-card-body"><small class="tracking-status">${activeTab === 'in_progress' ? 'In progress' : 'Waitlist'}</small><h3>${esc(entry.title)}</h3>
+      <div class="tracking-card-body"><small class="tracking-status">${activeTab === 'in_progress' ? 'in progress' : 'waitlist'}</small><h3>${esc(entry.title)}</h3>
         ${entry.detail ? `<small class="tracking-detail">${esc(entry.detail)}</small>` : ''}
         ${progressMarkup}
       </div>
@@ -63,8 +58,31 @@ function render() {
   document.getElementById('tracking-columns').innerHTML = categories.map(renderColumn).join('');
 }
 async function refresh() {
-  tracked = await api('/api/tracking');
-  render();
+  const localDevelopment = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+  const source = localDevelopment ? '/api/tracking' : '/catalog-data/tracking.json';
+  const cacheKey = 'afterword.tracking.snapshot';
+  let hasSavedCopy = false;
+  try {
+    const savedEntries = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+    if (Array.isArray(savedEntries)) {
+      tracked = savedEntries;
+      render();
+      hasSavedCopy = true;
+    }
+  } catch {}
+
+  try {
+    const response = await fetch(source, {cache:'no-store'});
+    if (!response.ok) throw new Error(`The server returned ${response.status}.`);
+    const entries = await response.json();
+    if (!Array.isArray(entries)) throw new Error('The tracking snapshot is invalid.');
+    tracked = entries;
+    render();
+    try { localStorage.setItem(cacheKey, JSON.stringify(entries)); } catch {}
+  } catch (error) {
+    if (!hasSavedCopy) showMessage(`Could not load the tracking list. ${error.message}`, 'error');
+    else showMessage('Showing the saved tracking list. Live updates are temporarily unavailable.');
+  }
 }
 
 document.querySelector('.tracking-tabs').addEventListener('click', event => {
@@ -78,11 +96,10 @@ document.querySelector('.tracking-tabs').addEventListener('click', event => {
 document.getElementById('tracking-columns').addEventListener('click', async event => {
   const button = event.target.closest('[data-random]');
   if (!button) return;
-  try {
-    randomItem = await api(`/api/tracking/random/${button.dataset.random}`);
-    render();
-    if (!randomItem) showMessage(`No ${button.dataset.random} on your waitlist yet.`);
-  } catch (error) { showMessage(error.message, 'error'); }
+  const options = tracked.filter(item => item.category === button.dataset.random && item.status === 'waitlist');
+  randomItem = options.length ? options[Math.floor(Math.random() * options.length)] : null;
+  render();
+  if (!randomItem) showMessage(`No ${button.dataset.random} on your waitlist yet.`);
 });
 
 async function showTracking() {

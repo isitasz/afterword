@@ -28,7 +28,7 @@ async function fetchJson(route) {
 
   const value = await response.json();
   if (!Array.isArray(value)) {
-    throw new Error(`The API returned an invalid catalog for ${route}; keeping the previous Vercel deployment.`);
+    throw new Error(`The API returned invalid snapshot data for ${route}; keeping the previous Vercel deployment.`);
   }
   return value;
 }
@@ -58,7 +58,7 @@ function coverExtension(contentType) {
   ]);
   const extension = extensions.get(mimeType);
   if (!extension) {
-    throw new Error(`A book cover has an unsupported content type (${mimeType || 'missing'}).`);
+    throw new Error(`A stored cover has an unsupported content type (${mimeType || 'missing'}).`);
   }
   return extension;
 }
@@ -66,36 +66,38 @@ function coverExtension(contentType) {
 await rm(coversDirectory, { recursive: true, force: true });
 await mkdir(coversDirectory, { recursive: true });
 
+async function snapshotStoredBookCover(rawCover, id) {
+  const coverUrl = new URL(rawCover, apiOrigin);
+  if (coverUrl.origin !== apiOrigin.origin ||
+      !coverUrl.pathname.startsWith('/api/books/') ||
+      !coverUrl.pathname.endsWith('/cover')) {
+    throw new Error(`The API returned an unexpected stored cover URL for ${id}.`);
+  }
+
+  const response = await fetch(coverUrl, { signal: AbortSignal.timeout(120_000) });
+  if (!response.ok) {
+    throw new Error(`Could not download the stored cover for ${id} (HTTP ${response.status}).`);
+  }
+
+  const extension = coverExtension(response.headers.get('content-type') || '');
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length === 0) {
+    throw new Error(`The stored cover for ${id} is empty.`);
+  }
+
+  const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 24);
+  const fileName = `${hash}${extension}`;
+  await writeFile(path.join(coversDirectory, fileName), bytes);
+  return `/catalog-data/covers/${fileName}`;
+}
+
 for (const kind of catalogs) {
   const entries = await fetchJson(`/api/${kind}`);
 
   if (kind === 'books') {
     await mapWithConcurrency(entries, 6, async book => {
       if (!book.cover) return;
-
-      const coverUrl = new URL(book.cover, apiOrigin);
-      if (coverUrl.origin !== apiOrigin.origin ||
-          !coverUrl.pathname.startsWith('/api/books/') ||
-          !coverUrl.pathname.endsWith('/cover')) {
-        throw new Error(`The API returned an unexpected cover URL for book ${book.id}.`);
-      }
-
-      const response = await fetch(coverUrl, { signal: AbortSignal.timeout(120_000) });
-      if (!response.ok) {
-        throw new Error(`Could not download the stored cover for book ${book.id} (HTTP ${response.status}).`);
-      }
-
-      const contentType = response.headers.get('content-type') || '';
-      const extension = coverExtension(contentType);
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (bytes.length === 0) {
-        throw new Error(`The stored cover for book ${book.id} is empty.`);
-      }
-
-      const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 24);
-      const fileName = `${hash}${extension}`;
-      await writeFile(path.join(coversDirectory, fileName), bytes);
-      book.cover = `/catalog-data/covers/${fileName}`;
+      book.cover = await snapshotStoredBookCover(book.cover, `book ${book.id}`);
     });
   }
 
@@ -106,3 +108,16 @@ for (const kind of catalogs) {
   );
   console.log(`Generated ${kind}.json (${entries.length} entries).`);
 }
+
+const tracking = await fetchJson('/api/tracking');
+await mapWithConcurrency(tracking, 6, async item => {
+  if (/^\/api\/books\/[^/]+\/cover(?:\?|$)/i.test(item.image || '')) {
+    item.image = await snapshotStoredBookCover(item.image, `tracking item ${item.mediaId}`);
+  }
+});
+await writeFile(
+  path.join(outputDirectory, 'tracking.json'),
+  `${JSON.stringify(tracking)}\n`,
+  'utf8'
+);
+console.log(`Generated tracking.json (${tracking.length} entries).`);

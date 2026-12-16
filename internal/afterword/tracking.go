@@ -130,7 +130,13 @@ func (a *App) createTracked(w http.ResponseWriter, r *http.Request) {
 	case "books":
 		metadata := a.searchBook(metadataCtx, request.Title)
 		image = firstNonempty(image, metadata.Cover)
-		detail = joinTrackingDetails(metadata.Author, metadata.Year, metadata.Genre)
+		pageCount := ""
+		if metadata.Pages > 0 {
+			pageCount = strconv.Itoa(metadata.Pages) + " pages"
+			pages := metadata.Pages
+			progressTotal = &pages
+		}
+		detail = joinTrackingDetails(metadata.Author, metadata.Year, metadata.Genre, pageCount)
 	case "games":
 		if metadata, ok := a.searchRawg(metadataCtx, request.Title); ok {
 			image = firstNonempty(image, metadata.Poster)
@@ -164,6 +170,7 @@ VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),'waitlist',$6,NOW(),NOW())`, categor
 		a.databaseError(w, err)
 		return
 	}
+	a.publishSnapshot(r.Context())
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -207,6 +214,7 @@ completed_at=CASE WHEN EXCLUDED.status='completed' THEN COALESCE(media_tracking.
 		writeError(w, 404, "This media item does not exist in the catalog or waitlist.")
 		return
 	}
+	a.publishSnapshot(r.Context())
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -235,5 +243,6 @@ func (a *App) deleteTracked(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "This item is not in the waitlist or in progress.")
 		return
 	}
+	a.publishSnapshot(r.Context())
 	w.WriteHeader(http.StatusNoContent)
 }

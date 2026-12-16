@@ -17,7 +17,10 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-type bookMetadata struct{ Author, Year, Cover, Genre string }
+type bookMetadata struct {
+	Author, Year, Cover, Genre string
+	Pages                      int
+}
 type goodreadsItem struct {
 	Title  string `json:"title"`
 	Image  string `json:"imageUrl"`
@@ -107,6 +110,7 @@ func (a *App) searchGoogleBook(ctx context.Context, title string) (bookMetadata,
 					Title         string            `json:"title"`
 					Authors       []string          `json:"authors"`
 					Categories    []string          `json:"categories"`
+					PageCount     int               `json:"pageCount"`
 					PublishedDate string            `json:"publishedDate"`
 					Images        map[string]string `json:"imageLinks"`
 				} `json:"volumeInfo"`
@@ -131,7 +135,7 @@ func (a *App) searchGoogleBook(ctx context.Context, title string) (bookMetadata,
 					}
 				}
 				cover = strings.ReplaceAll(cover, "http:", "https:")
-				best = bookMetadata{Author: strings.Join(item.Volume.Authors, ", "), Year: year, Cover: cover, Genre: strings.Join(item.Volume.Categories, ", ")}
+				best = bookMetadata{Author: strings.Join(item.Volume.Authors, ", "), Year: year, Cover: cover, Genre: strings.Join(item.Volume.Categories, ", "), Pages: item.Volume.PageCount}
 			}
 		}
 		if bestScore >= .90 {
@@ -149,14 +153,16 @@ func (a *App) searchOpenLibrary(ctx context.Context, title string) (bookMetadata
 		queries = append(queries, strings.Join(words[:min(8, len(words))], " "))
 	}
 	for _, query := range uniqueStrings(queries) {
-		u := "https://openlibrary.org/search.json?q=" + url.QueryEscape(query) + "&limit=20"
+		u := "https://openlibrary.org/search.json?q=" + url.QueryEscape(query) + "&fields=title,author_name,subject,first_publish_year,cover_i,number_of_pages,number_of_pages_median&limit=20"
 		var result struct {
 			Docs []struct {
-				Title    string   `json:"title"`
-				Authors  []string `json:"author_name"`
-				Subjects []string `json:"subject"`
-				Year     int      `json:"first_publish_year"`
-				CoverID  int      `json:"cover_i"`
+				Title      string   `json:"title"`
+				Authors    []string `json:"author_name"`
+				Subjects   []string `json:"subject"`
+				Pages      int      `json:"number_of_pages"`
+				PageMedian int      `json:"number_of_pages_median"`
+				Year       int      `json:"first_publish_year"`
+				CoverID    int      `json:"cover_i"`
 			} `json:"docs"`
 		}
 		if !a.fetchJSON(ctx, u, &result) {
@@ -164,11 +170,13 @@ func (a *App) searchOpenLibrary(ctx context.Context, title string) (bookMetadata
 		}
 		bestScore := 0.0
 		var best *struct {
-			Title    string   `json:"title"`
-			Authors  []string `json:"author_name"`
-			Subjects []string `json:"subject"`
-			Year     int      `json:"first_publish_year"`
-			CoverID  int      `json:"cover_i"`
+			Title      string   `json:"title"`
+			Authors    []string `json:"author_name"`
+			Subjects   []string `json:"subject"`
+			Pages      int      `json:"number_of_pages"`
+			PageMedian int      `json:"number_of_pages_median"`
+			Year       int      `json:"first_publish_year"`
+			CoverID    int      `json:"cover_i"`
 		}
 		for i := range result.Docs {
 			score := titleScore(title, result.Docs[i].Title)
@@ -186,7 +194,11 @@ func (a *App) searchOpenLibrary(ctx context.Context, title string) (bookMetadata
 			if best.Year > 0 {
 				year = strconv.Itoa(best.Year)
 			}
-			return bookMetadata{Author: strings.Join(best.Authors, ", "), Year: year, Cover: cover, Genre: strings.Join(best.Subjects[:min(3, len(best.Subjects))], ", ")}, true
+			pages := best.Pages
+			if pages == 0 {
+				pages = best.PageMedian
+			}
+			return bookMetadata{Author: strings.Join(best.Authors, ", "), Year: year, Cover: cover, Genre: strings.Join(best.Subjects[:min(3, len(best.Subjects))], ", "), Pages: pages}, true
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -328,7 +340,9 @@ func (a *App) searchMovie(ctx context.Context, input string) (movieMetadata, boo
 	}
 	title, year := parseYear(input)
 	var found *tmdbCandidate
-	for _, language := range []string{"pt-BR", "en-US"} {
+	var englishFallback, portugueseFallback *tmdbCandidate
+	bestScore := 0.0
+	for _, language := range []string{"en-US", "pt-BR"} {
 		u := "https://api.themoviedb.org/3/search/movie?api_key=" + url.QueryEscape(key) + "&query=" + url.QueryEscape(title) + "&language=" + language
 		if year != "" {
 			u += "&year=" + year
@@ -348,6 +362,14 @@ func (a *App) searchMovie(ctx context.Context, input string) (movieMetadata, boo
 			}
 			result.Results = filtered
 		}
+		if len(result.Results) > 0 {
+			fallback := result.Results[0]
+			if language == "en-US" {
+				englishFallback = &fallback
+			} else {
+				portugueseFallback = &fallback
+			}
+		}
 		sort.SliceStable(result.Results, func(i, j int) bool {
 			scoreI, _ := tmdbMatch(title, result.Results[i])
 			scoreJ, _ := tmdbMatch(title, result.Results[j])
@@ -356,12 +378,19 @@ func (a *App) searchMovie(ctx context.Context, input string) (movieMetadata, boo
 			}
 			return scoreI > scoreJ
 		})
-		if len(result.Results) > 0 {
-			if score, _ := tmdbMatch(title, result.Results[0]); score >= .75 {
-				item := result.Results[0]
-				found = &item
-				break
+		for i := range result.Results {
+			candidate := result.Results[i]
+			score, _ := tmdbMatch(title, candidate)
+			if score > bestScore || (score == bestScore && found != nil && candidate.Popularity > found.Popularity) {
+				bestScore = score
+				found = &candidate
 			}
+		}
+	}
+	if found == nil || bestScore < .70 {
+		found = englishFallback
+		if found == nil {
+			found = portugueseFallback
 		}
 	}
 	if found == nil {

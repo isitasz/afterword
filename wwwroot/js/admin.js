@@ -86,6 +86,7 @@ async function renderTrackingSection(){
     refreshTrackingAdminList();
   });
   document.getElementById('tracking-admin-list').addEventListener('click',handleTrackingAdminAction);
+  document.getElementById('tracking-admin-list').addEventListener('submit',saveTrackingProgress);
   await refreshTrackingAdminList();
 }
 async function addTrackingItem(event){
@@ -115,7 +116,10 @@ async function refreshTrackingAdminList(){
         const controls=adminTrackingTab==='waitlist'
           ? `<button class="button ghost" type="button" data-tracking-start data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}">in progress</button>`
           : `<button class="button ghost" type="button" data-tracking-waitlist data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}">waitlist</button>`;
-        return `<article class="tracking-admin-item">${image}<div class="tracking-admin-item-copy"><strong>${escapeHtml(item.title)}</strong>${item.detail?`<small>${escapeHtml(item.detail)}</small>`:''}</div><div class="tracking-admin-item-actions">${controls}<button class="button danger" type="button" data-tracking-delete data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}" data-title="${escapeHtml(item.title)}">delete</button></div></article>`;
+        const progress=adminTrackingTab==='in_progress'&&['books','animes'].includes(category.key)
+          ? `<form class="tracking-admin-progress" data-tracking-progress-form data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}"><label><span>${category.key==='books'?'pages read':'episodes watched'}</span><input name="current" type="number" min="0" ${item.progressTotal?`max="${item.progressTotal}"`:''} value="${item.progressCurrent??0}" aria-label="${category.key==='books'?'Pages read':'Episodes watched'}" required></label><label><span>total</span><input name="total" type="number" min="1" value="${item.progressTotal??''}" aria-label="Total ${category.key==='books'?'pages':'episodes'}"></label><button class="button ghost" type="submit">save progress</button></form>`
+          : '';
+        return `<article class="tracking-admin-item">${image}<div class="tracking-admin-item-copy"><strong>${escapeHtml(item.title)}</strong>${item.detail?`<small>${escapeHtml(item.detail)}</small>`:''}</div><div class="tracking-admin-item-actions">${controls}<button class="button danger" type="button" data-tracking-delete data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}" data-title="${escapeHtml(item.title)}">delete</button></div>${progress}</article>`;
       }).join(''):'<p class="tracking-empty">Nothing here yet.</p>';
       return `<section class="tracking-admin-group"><header><h3>${category.label}</h3><span>${categoryItems.length}</span></header>${cards}</section>`;
     }).join('')}</div>`;
@@ -139,6 +143,19 @@ async function handleTrackingAdminAction(event){
       await refreshTrackingAdminList();
       message('admin-message','Removed from tracking.','success');
     }
+  }catch(error){message('admin-message',error.message,'error');}
+}
+async function saveTrackingProgress(event){
+  const form=event.target;
+  if(!form.matches('[data-tracking-progress-form]'))return;
+  event.preventDefault();
+  const values=new FormData(form);
+  const current=Number(values.get('current'));
+  const total=String(values.get('total')||'').trim()===''?null:Number(values.get('total'));
+  try{
+    await api(`/api/tracking/${form.dataset.category}/${encodeURIComponent(form.dataset.id)}`,{method:'PUT',body:JSON.stringify({status:'in_progress',progressCurrent:current,progressTotal:total})});
+    await refreshTrackingAdminList();
+    message('admin-message','Progress saved.','success');
   }catch(error){message('admin-message',error.message,'error');}
 }
 function fieldMarkup(field){
