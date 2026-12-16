@@ -34,7 +34,6 @@ type Movie struct {
 	Cinema      bool    `json:"cinema"`
 	Review      string  `json:"review"`
 	Poster      string  `json:"poster"`
-	Director    string  `json:"-"`
 }
 
 type Anime struct {

@@ -64,7 +64,7 @@ func scanTrackedMedia(scanner rowScanner) (TrackedMedia, error) {
 		item.Detail = simplifyBookTrackingDetail(item.Detail)
 	}
 	if item.Category == "movies" {
-		item.Detail = translateMovieGenres(item.Detail)
+		item.Detail = simplifyMovieTrackingDetail(item.Detail)
 	}
 	item.UpdatedAt = updated.Format(time.RFC3339)
 	return item, nil
@@ -130,10 +130,10 @@ func (a *App) refreshedTrackingDetail(ctx context.Context, category, title strin
 		}
 	case "movies":
 		if metadata, ok := a.searchMovie(ctx, title); ok {
-			if metadata.Genre == "" && metadata.Director == "" {
+			if metadata.Year == "" && metadata.Genre == "" {
 				return ""
 			}
-			return joinTrackingDetails(metadata.Year, metadata.Genre, metadata.Director)
+			return joinTrackingDetails(metadata.Year, metadata.Genre)
 		}
 	}
 	return ""
@@ -228,7 +228,7 @@ func (a *App) createTracked(w http.ResponseWriter, r *http.Request) {
 	case "movies":
 		if metadata, ok := a.searchMovie(metadataCtx, request.Title); ok {
 			image = firstNonempty(image, metadata.Poster)
-			detail = joinTrackingDetails(metadata.Year, metadata.Genre, metadata.Director)
+			detail = joinTrackingDetails(metadata.Year, metadata.Genre)
 		}
 	case "animes":
 		if episodes, poster, ok := a.searchAnime(metadataCtx, request.Title); ok {
@@ -253,7 +253,7 @@ VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),'waitlist',$6,NOW(),NOW())`, categor
 		a.databaseError(w, err)
 		return
 	}
-	a.publishSnapshot(r.Context())
+	a.publishSnapshot()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -332,7 +332,7 @@ WHERE category=$1 AND media_id=$2 AND title=$4`, item.category, item.id, detail,
 		}
 	}
 	if len(items) > 0 {
-		a.publishSnapshot(r.Context())
+		a.publishSnapshot()
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"updated": updated, "skipped": skipped, "failed": failed})
 }
@@ -385,7 +385,7 @@ completed_at=CASE WHEN EXCLUDED.status='completed' THEN COALESCE(media_tracking.
 		writeError(w, 404, "This media item does not exist in the catalog or waitlist.")
 		return
 	}
-	a.publishSnapshot(r.Context())
+	a.publishSnapshot()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -397,6 +397,38 @@ func joinTrackingDetails(values ...string) string {
 		}
 	}
 	return strings.Join(parts, " · ")
+}
+
+func simplifyMovieTrackingDetail(detail string) string {
+	var year, genres string
+	knownGenres := map[string]bool{
+		"action": true, "adventure": true, "animation": true, "comedy": true,
+		"crime": true, "documentary": true, "drama": true, "family": true,
+		"fantasy": true, "history": true, "horror": true, "music": true,
+		"mystery": true, "romance": true, "science fiction": true,
+		"tv movie": true, "thriller": true, "war": true, "western": true,
+	}
+	for _, part := range strings.Split(detail, " · ") {
+		part = strings.TrimSpace(part)
+		if len(part) == 4 {
+			if _, err := strconv.Atoi(part); err == nil {
+				year = part
+				continue
+			}
+		}
+		translated := translateMovieGenres(part)
+		allGenres := translated != ""
+		for _, genre := range strings.Split(translated, ",") {
+			if !knownGenres[strings.ToLower(strings.TrimSpace(genre))] {
+				allGenres = false
+				break
+			}
+		}
+		if allGenres {
+			genres = translated
+		}
+	}
+	return joinTrackingDetails(year, genres)
 }
 
 func (a *App) deleteTracked(w http.ResponseWriter, r *http.Request) {
@@ -414,6 +446,6 @@ func (a *App) deleteTracked(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "This item is not in the waitlist or in progress.")
 		return
 	}
-	a.publishSnapshot(r.Context())
+	a.publishSnapshot()
 	w.WriteHeader(http.StatusNoContent)
 }

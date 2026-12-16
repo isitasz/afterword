@@ -365,7 +365,7 @@ func (a *App) searchAnime(ctx context.Context, title string) (string, string, bo
 	return episodes, poster, true
 }
 
-type movieMetadata struct{ Title, Year, Poster, Director, Genre string }
+type movieMetadata struct{ Title, Year, Poster, Genre string }
 type tmdbCandidate struct {
 	ID         int     `json:"id"`
 	Title      string  `json:"title"`
@@ -451,7 +451,6 @@ func (a *App) searchMovie(ctx context.Context, input string) (movieMetadata, boo
 	if found.Poster != "" {
 		poster = "https://image.tmdb.org/t/p/w500" + found.Poster
 	}
-	director := ""
 	genre := ""
 	if found.ID > 0 {
 		detailURL := "https://api.themoviedb.org/3/movie/" + strconv.Itoa(found.ID) + "?api_key=" + url.QueryEscape(key) + "&language=en-US"
@@ -467,21 +466,6 @@ func (a *App) searchMovie(ctx context.Context, input string) (movieMetadata, boo
 			}
 			genre = strings.Join(genres, ", ")
 		}
-		u := "https://api.themoviedb.org/3/movie/" + strconv.Itoa(found.ID) + "/credits?api_key=" + url.QueryEscape(key) + "&language=en-US"
-		var credits struct {
-			Crew []struct {
-				Name string `json:"name"`
-				Job  string `json:"job"`
-			} `json:"crew"`
-		}
-		if a.fetchJSON(ctx, u, &credits) {
-			for _, person := range credits.Crew {
-				if strings.EqualFold(person.Job, "Director") {
-					director = person.Name
-					break
-				}
-			}
-		}
 	}
 	releaseYear := ""
 	if len(found.Release) >= 4 {
@@ -489,7 +473,7 @@ func (a *App) searchMovie(ctx context.Context, input string) (movieMetadata, boo
 	}
 	_, bestTitle := tmdbMatch(title, *found)
 	bestTitle = firstNonempty(bestTitle, found.Title, found.Original, title)
-	return movieMetadata{bestTitle, releaseYear, poster, director, genre}, true
+	return movieMetadata{bestTitle, releaseYear, poster, genre}, true
 }
 
 func (a *App) fetchJSON(ctx context.Context, raw string, destination any) bool {

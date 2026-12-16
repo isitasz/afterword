@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/jackc/pgx/v5"
@@ -110,7 +111,7 @@ func (a *App) createBook(w http.ResponseWriter, r *http.Request) {
 		a.databaseError(w, err)
 		return
 	}
-	a.publishSnapshot(r.Context())
+	a.publishSnapshot()
 	w.Header().Set("Location", "/api/books/"+url.PathEscape(b.ID))
 	writeJSON(w, 201, b)
 }
@@ -135,7 +136,7 @@ func (a *App) updateBook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "Book not found.")
 		return
 	}
-	a.publishSnapshot(r.Context())
+	a.publishSnapshot()
 	w.WriteHeader(204)
 }
 func (a *App) deleteBook(w http.ResponseWriter, r *http.Request) { a.deleteCatalog(w, r, "books") }
@@ -169,7 +170,7 @@ func (a *App) refreshBookCover(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "The cover source did not return a valid image for this book.")
 		return
 	}
-	a.publishSnapshot(r.Context())
+	a.publishSnapshot()
 	writeJSON(w, 200, map[string]bool{"coverUpdated": true})
 }
 
@@ -225,7 +226,7 @@ func (a *App) createGame(w http.ResponseWriter, r *http.Request) {
 		a.databaseError(w, err)
 		return
 	}
-	a.publishSnapshot(r.Context())
+	a.publishSnapshot()
 	w.Header().Set("Location", "/api/games/"+url.PathEscape(x.ID))
 	writeJSON(w, 201, x)
 }
@@ -246,7 +247,7 @@ func (a *App) updateGame(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "Game not found.")
 		return
 	}
-	a.publishSnapshot(r.Context())
+	a.publishSnapshot()
 	w.WriteHeader(204)
 }
 func (a *App) deleteGame(w http.ResponseWriter, r *http.Request) { a.deleteCatalog(w, r, "games") }
@@ -299,13 +300,12 @@ func (a *App) createMovie(w http.ResponseWriter, r *http.Request) {
 	x.Title = metadata.Title
 	x.Year = metadata.Year
 	x.Poster = metadata.Poster
-	x.Director = metadata.Director
 	_, e := a.db.Exec(r.Context(), `INSERT INTO movies(id,title,year,rating,date_watched,cinema,review,poster) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, x.ID, x.Title, x.Year, x.Rating, x.DateWatched, x.Cinema, x.Review, x.Poster)
 	if e != nil {
 		a.databaseError(w, e)
 		return
 	}
-	a.publishSnapshot(r.Context())
+	a.publishSnapshot()
 	w.Header().Set("Location", "/api/movies/"+url.PathEscape(x.ID))
 	writeJSON(w, 201, x)
 }
@@ -326,7 +326,7 @@ func (a *App) updateMovie(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "Movie not found.")
 		return
 	}
-	a.publishSnapshot(r.Context())
+	a.publishSnapshot()
 	w.WriteHeader(204)
 }
 func (a *App) deleteMovie(w http.ResponseWriter, r *http.Request) { a.deleteCatalog(w, r, "movies") }
@@ -383,7 +383,7 @@ func (a *App) createAnime(w http.ResponseWriter, r *http.Request) {
 		a.databaseError(w, e)
 		return
 	}
-	a.publishSnapshot(r.Context())
+	a.publishSnapshot()
 	w.Header().Set("Location", "/api/animes/"+url.PathEscape(x.ID))
 	writeJSON(w, 201, x)
 }
@@ -404,7 +404,7 @@ func (a *App) updateAnime(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "Anime not found.")
 		return
 	}
-	a.publishSnapshot(r.Context())
+	a.publishSnapshot()
 	w.WriteHeader(204)
 }
 func (a *App) deleteAnime(w http.ResponseWriter, r *http.Request) { a.deleteCatalog(w, r, "animes") }
@@ -423,7 +423,7 @@ func (a *App) deleteCatalog(w http.ResponseWriter, r *http.Request, table string
 		writeError(w, 404, "Media item not found.")
 		return
 	}
-	a.publishSnapshot(r.Context())
+	a.publishSnapshot()
 	w.WriteHeader(204)
 }
 func (a *App) notFoundOrDatabase(w http.ResponseWriter, err error, message string) {
@@ -471,7 +471,7 @@ func slug(value string) string {
 }
 func isNaN(value float64) bool { return math.IsNaN(value) }
 func isInf(value float64) bool { return math.IsInf(value, 0) }
-func (a *App) publishSnapshot(ctx context.Context) {
+func (a *App) publishSnapshot() {
 	hook := strings.TrimSpace(a.config.VercelDeployHook)
 	if hook == "" {
 		a.logger.Warn("static snapshot update skipped; VERCEL_DEPLOY_HOOK is not configured")
@@ -482,6 +482,8 @@ func (a *App) publishSnapshot(ctx context.Context) {
 		a.logger.Error("invalid VERCEL_DEPLOY_HOOK; snapshot not triggered")
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hook, nil)
 	if err != nil {
 		return
