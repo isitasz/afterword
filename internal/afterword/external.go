@@ -17,7 +17,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-type bookMetadata struct{ Author, Year, Cover string }
+type bookMetadata struct{ Author, Year, Cover, Genre string }
 type goodreadsItem struct {
 	Title  string `json:"title"`
 	Image  string `json:"imageUrl"`
@@ -106,6 +106,7 @@ func (a *App) searchGoogleBook(ctx context.Context, title string) (bookMetadata,
 				Volume struct {
 					Title         string            `json:"title"`
 					Authors       []string          `json:"authors"`
+					Categories    []string          `json:"categories"`
 					PublishedDate string            `json:"publishedDate"`
 					Images        map[string]string `json:"imageLinks"`
 				} `json:"volumeInfo"`
@@ -130,7 +131,7 @@ func (a *App) searchGoogleBook(ctx context.Context, title string) (bookMetadata,
 					}
 				}
 				cover = strings.ReplaceAll(cover, "http:", "https:")
-				best = bookMetadata{Author: strings.Join(item.Volume.Authors, ", "), Year: year, Cover: cover}
+				best = bookMetadata{Author: strings.Join(item.Volume.Authors, ", "), Year: year, Cover: cover, Genre: strings.Join(item.Volume.Categories, ", ")}
 			}
 		}
 		if bestScore >= .90 {
@@ -151,10 +152,11 @@ func (a *App) searchOpenLibrary(ctx context.Context, title string) (bookMetadata
 		u := "https://openlibrary.org/search.json?q=" + url.QueryEscape(query) + "&limit=20"
 		var result struct {
 			Docs []struct {
-				Title   string   `json:"title"`
-				Authors []string `json:"author_name"`
-				Year    int      `json:"first_publish_year"`
-				CoverID int      `json:"cover_i"`
+				Title    string   `json:"title"`
+				Authors  []string `json:"author_name"`
+				Subjects []string `json:"subject"`
+				Year     int      `json:"first_publish_year"`
+				CoverID  int      `json:"cover_i"`
 			} `json:"docs"`
 		}
 		if !a.fetchJSON(ctx, u, &result) {
@@ -162,10 +164,11 @@ func (a *App) searchOpenLibrary(ctx context.Context, title string) (bookMetadata
 		}
 		bestScore := 0.0
 		var best *struct {
-			Title   string   `json:"title"`
-			Authors []string `json:"author_name"`
-			Year    int      `json:"first_publish_year"`
-			CoverID int      `json:"cover_i"`
+			Title    string   `json:"title"`
+			Authors  []string `json:"author_name"`
+			Subjects []string `json:"subject"`
+			Year     int      `json:"first_publish_year"`
+			CoverID  int      `json:"cover_i"`
 		}
 		for i := range result.Docs {
 			score := titleScore(title, result.Docs[i].Title)
@@ -183,7 +186,7 @@ func (a *App) searchOpenLibrary(ctx context.Context, title string) (bookMetadata
 			if best.Year > 0 {
 				year = strconv.Itoa(best.Year)
 			}
-			return bookMetadata{Author: strings.Join(best.Authors, ", "), Year: year, Cover: cover}, true
+			return bookMetadata{Author: strings.Join(best.Authors, ", "), Year: year, Cover: cover, Genre: strings.Join(best.Subjects[:min(3, len(best.Subjects))], ", ")}, true
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -223,27 +226,44 @@ func (a *App) fetchCover(raw string) ([]byte, string) {
 	return data, contentType
 }
 
-func (a *App) searchRawg(ctx context.Context, title string) (string, string, bool) {
+type gameMetadata struct{ Poster, Link, Detail string }
+
+func (a *App) searchRawg(ctx context.Context, title string) (gameMetadata, bool) {
 	key, err := a.externalKey(ctx, "RawgApiKey")
 	if err != nil {
-		return "", "", false
+		return gameMetadata{}, false
 	}
 	u := "https://api.rawg.io/api/games?search=" + url.QueryEscape(title) + "&key=" + url.QueryEscape(key)
 	var result struct {
 		Results []struct {
-			Slug  string `json:"slug"`
-			Image string `json:"background_image"`
+			Slug     string `json:"slug"`
+			Image    string `json:"background_image"`
+			Released string `json:"released"`
+			Genres   []struct {
+				Name string `json:"name"`
+			} `json:"genres"`
 		} `json:"results"`
 	}
 	if !a.fetchJSON(ctx, u, &result) || len(result.Results) == 0 {
-		return "", "", false
+		return gameMetadata{}, false
 	}
 	item := result.Results[0]
 	link := "#"
 	if item.Slug != "" {
 		link = "https://rawg.io/games/" + item.Slug
 	}
-	return item.Image, link, true
+	details := make([]string, 0, 2)
+	if len(item.Genres) > 0 {
+		genres := make([]string, 0, min(3, len(item.Genres)))
+		for _, genre := range item.Genres[:min(3, len(item.Genres))] {
+			genres = append(genres, genre.Name)
+		}
+		details = append(details, strings.Join(genres, ", "))
+	}
+	if item.Released != "" {
+		details = append(details, item.Released)
+	}
+	return gameMetadata{Poster: item.Image, Link: link, Detail: strings.Join(details, " · ")}, true
 }
 
 func (a *App) searchAnime(ctx context.Context, title string) (string, string, bool) {
@@ -282,7 +302,7 @@ func (a *App) searchAnime(ctx context.Context, title string) (string, string, bo
 	return episodes, poster, true
 }
 
-type movieMetadata struct{ Title, Year, Poster, Director string }
+type movieMetadata struct{ Title, Year, Poster, Director, Genre string }
 type tmdbCandidate struct {
 	ID         int     `json:"id"`
 	Title      string  `json:"title"`
@@ -352,7 +372,21 @@ func (a *App) searchMovie(ctx context.Context, input string) (movieMetadata, boo
 		poster = "https://image.tmdb.org/t/p/w500" + found.Poster
 	}
 	director := ""
+	genre := ""
 	if found.ID > 0 {
+		detailURL := "https://api.themoviedb.org/3/movie/" + strconv.Itoa(found.ID) + "?api_key=" + url.QueryEscape(key) + "&language=pt-BR"
+		var details struct {
+			Genres []struct {
+				Name string `json:"name"`
+			} `json:"genres"`
+		}
+		if a.fetchJSON(ctx, detailURL, &details) {
+			genres := make([]string, 0, len(details.Genres))
+			for _, item := range details.Genres {
+				genres = append(genres, item.Name)
+			}
+			genre = strings.Join(genres, ", ")
+		}
 		u := "https://api.themoviedb.org/3/movie/" + strconv.Itoa(found.ID) + "/credits?api_key=" + url.QueryEscape(key) + "&language=pt-BR"
 		var credits struct {
 			Crew []struct {
@@ -375,7 +409,7 @@ func (a *App) searchMovie(ctx context.Context, input string) (movieMetadata, boo
 	}
 	_, bestTitle := tmdbMatch(title, *found)
 	bestTitle = firstNonempty(bestTitle, found.Title, found.Original, title)
-	return movieMetadata{bestTitle, releaseYear, poster, director}, true
+	return movieMetadata{bestTitle, releaseYear, poster, director, genre}, true
 }
 
 func (a *App) fetchJSON(ctx context.Context, raw string, destination any) bool {

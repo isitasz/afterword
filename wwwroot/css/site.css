@@ -38,7 +38,24 @@
 @media(max-width:1050px){.tracking-columns{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.tracking-shell{width:calc(100% - 24px);margin:24px auto}.tracking-columns{grid-template-columns:1fr}.tracking-column{padding:11px}.tracking-card{grid-template-columns:72px minmax(0,1fr)}}
 .tracking-progress-readonly{display:grid;gap:7px;color:var(--muted);font:10px var(--mono)}
-.tracking-admin-frame{display:block;width:calc(100% + 24px);height:80vh;min-height:720px;margin:10px -12px -12px;border:0;background:transparent}
-body.tracking-embedded{min-height:0;background:transparent}
-.tracking-embedded .site-header,.tracking-embedded .tracking-shell>.eyebrow,.tracking-embedded .tracking-shell>h1{display:none}
-.tracking-embedded .tracking-shell{width:100%;margin:0}
+.tracking-detail{display:block;margin:0 0 8px;color:var(--muted);font-size:.72rem;line-height:1.4}
+.tracking-admin-grid{display:grid;grid-template-columns:minmax(220px,.65fr) minmax(0,1.35fr);gap:16px;align-items:start}
+.tracking-admin-list-panel{min-width:0}
+.tracking-admin-tabs{display:flex;gap:7px;margin:-4px 0 14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.tracking-admin-tabs button{padding:8px 11px;border:1px solid var(--line);background:#17111e;color:var(--muted);cursor:pointer;font:11px var(--mono)}
+.tracking-admin-tabs button.active,.tracking-admin-tabs button:hover{border-color:var(--purple-2);color:var(--purple)}
+.tracking-admin-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+.tracking-admin-group{min-width:0;padding:10px;border:1px solid var(--line);background:#100c16b8}
+.tracking-admin-group>header{display:flex;justify-content:space-between;gap:8px;margin-bottom:9px;color:var(--purple)}
+.tracking-admin-group>header h3{margin:0;font-size:.9rem}
+.tracking-admin-group>header span{color:var(--muted);font:10px var(--mono)}
+.tracking-admin-item{display:grid;grid-template-columns:42px minmax(0,1fr);gap:8px;margin-top:8px;padding:8px;border:1px solid #302239;background:#15101a}
+.tracking-admin-item>img,.tracking-admin-no-image{grid-row:span 2;width:42px;height:56px;object-fit:cover;border:1px solid #473154;background:#0a080c}
+.tracking-admin-no-image{display:grid;place-items:center;color:#766482}
+.tracking-admin-item-copy{min-width:0;align-self:center}
+.tracking-admin-item-copy strong{display:block;overflow-wrap:anywhere;font-size:.82rem}
+.tracking-admin-item-copy small{display:block;margin-top:4px;color:var(--muted);font-size:.7rem;line-height:1.4}
+.tracking-admin-item-actions{grid-column:2;display:flex;flex-wrap:wrap;gap:5px}
+.tracking-admin-item-actions .button{padding:6px 8px;font-size:9px}
+@media(max-width:850px){.tracking-admin-grid{grid-template-columns:1fr}}
+@media(max-width:560px){.tracking-admin-columns{grid-template-columns:1fr}}

@@ -212,14 +212,14 @@ func (a *App) createGame(w http.ResponseWriter, r *http.Request) {
 	if !validTitleRating(w, x.Title, x.Rating) {
 		return
 	}
-	poster, link, ok := a.searchRawg(r.Context(), x.Title)
+	metadata, ok := a.searchRawg(r.Context(), x.Title)
 	if !ok {
 		writeError(w, 404, "No matching game metadata was found.")
 		return
 	}
 	x.ID = slug(x.Title)
-	x.Link = link
-	x.Poster = poster
+	x.Link = metadata.Link
+	x.Poster = metadata.Poster
 	_, err := a.db.Exec(r.Context(), `INSERT INTO games(id,title,link,hours,rating,date_played,owned,review,poster) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, x.ID, x.Title, x.Link, x.Hours, x.Rating, x.DatePlayed, x.Owned, x.Review, x.Poster)
 	if err != nil {
 		a.databaseError(w, err)

@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS media_tracking (
  media_id TEXT NOT NULL,
  title TEXT,
  image TEXT,
+ detail TEXT,
  status TEXT NOT NULL CHECK (status IN ('waitlist','in_progress','completed','dropped')),
  progress_current INTEGER, progress_total INTEGER,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -60,9 +61,11 @@ CREATE TABLE IF NOT EXISTS media_tracking (
 );
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS title TEXT;
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS image TEXT;
+ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS detail TEXT;
 CREATE INDEX IF NOT EXISTS media_tracking_status_category_idx ON media_tracking(status, category);
 INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (2) ON CONFLICT DO NOTHING;
+INSERT INTO schema_migrations(version) VALUES (3) ON CONFLICT DO NOTHING;
 `
 
 func normalizeDatabaseURL(raw string) (string, error) {

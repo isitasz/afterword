@@ -53,6 +53,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tracking/random/{category}", a.randomTracked)
 	mux.HandleFunc("POST /api/tracking/{category}", a.requireAuth(a.createTracked))
 	mux.HandleFunc("PUT /api/tracking/{category}/{id}", a.requireAuth(a.saveTracked))
+	mux.HandleFunc("DELETE /api/tracking/{category}/{id}", a.requireAuth(a.deleteTracked))
 	mux.HandleFunc("GET /api/books", a.getBooks)
 	mux.HandleFunc("GET /api/books/{id}", a.getBook)
 	mux.HandleFunc("GET /api/books/{id}/cover", a.getBookCover)

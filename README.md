@@ -84,7 +84,7 @@ the catalog keeps separate tables for each category. Personal tracking lives in 
 
 ### personal tracking: `/espera`
 
-The home page links to a public tracking page. Anyone can view the category waitlists, current progress, and choose a random item. An admin session is required to add catalog items or change statuses and progress; use `/admin` to sign in and manage the lists. Items move through `waitlist`, `in_progress`, `completed`, and `dropped`. In-progress cards accept a current and total value for pages, episodes, play percentage, or other progress. Movie tracking can use the same values or simply transition to completed.
+The home page links to a public tracking page. Anyone can view the category waitlists, current progress, and choose a random item. In `/admin`, the **waitlist** section can add a title directly, move it between `waitlist` and `in_progress`, or remove it from tracking. Removing an item leaves catalog entries intact; reviews are added separately through the regular catalog forms. New waitlist entries try to fetch a cover and basic metadata from the configured providers.
 
 ### static catalog snapshot
 
@@ -171,6 +171,7 @@ The deployed API is Go. It keeps the existing route paths and JSON field names s
 | GET / PUT | `/api/admin/settings` | Reads and saves API key settings |
 | GET | `/api/tracking` | Lists tracked catalog and standalone waitlist items |
 | GET | `/api/tracking/random/{category}` | Selects a random waitlist item in one category |
-| POST | `/api/tracking/{category}` | Adds a standalone title to a category waitlist; admin session required |
-| PUT | `/api/tracking/{category}/{mediaId}` | Changes the status or progress of a catalog or standalone waitlist item; admin session required |
+| POST | `/api/tracking/{category}` | Adds a standalone title to a category waitlist and looks up available metadata; admin session required |
+| PUT | `/api/tracking/{category}/{mediaId}` | Moves an item between waitlist and in progress, or updates progress; admin session required |
+| DELETE | `/api/tracking/{category}/{mediaId}` | Removes an item from tracking without deleting a catalog entry; admin session required |
 
