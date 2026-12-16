@@ -38,7 +38,7 @@ async function api(url, options={}) {
   const headers={...(options.body?{'Content-Type':'application/json'}:{}),...(options.headers||{})};
   if(method==='GET'){headers.Pragma='no-cache';headers['Cache-Control']='no-cache';}
   const response=await fetch(url,{...options,cache:method==='GET'?'no-store':options.cache,credentials:'same-origin',headers});
-  if(response.status===401){showLogin();throw new Error('Your session expired. Please sign in again.');}
+  if(response.status===401&&url!=='/api/admin/login'){showLogin();throw new Error('Your session expired. Please sign in again.');}
   if(!response.ok){let detail=`Error ${response.status}`;try{const body=await response.json();detail=body.detail||body.message||body.title||detail;}catch{}throw new Error(detail);}
   if(response.status===204)return null;
   const contentType=response.headers.get('content-type')||'';

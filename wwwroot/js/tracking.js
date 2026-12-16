@@ -18,7 +18,7 @@ async function api(url, options={}) {
     headers:{...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers || {})},
     cache:'no-store'
   });
-  if (response.status === 401) {
+  if (response.status === 401 && url !== '/api/admin/login') {
     const error = new Error('Please sign in to view your lists.');
     error.status = 401;
     throw error;
