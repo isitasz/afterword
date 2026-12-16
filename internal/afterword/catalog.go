@@ -474,6 +474,7 @@ func isInf(value float64) bool { return math.IsInf(value, 0) }
 func (a *App) publishSnapshot(ctx context.Context) {
 	hook := strings.TrimSpace(a.config.VercelDeployHook)
 	if hook == "" {
+		a.logger.Warn("static snapshot update skipped; VERCEL_DEPLOY_HOOK is not configured")
 		return
 	}
 	u, err := url.Parse(hook)
@@ -493,5 +494,7 @@ func (a *App) publishSnapshot(ctx context.Context) {
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		a.logger.Error("Vercel rejected snapshot deployment", "status", resp.StatusCode)
+		return
 	}
+	a.logger.Info("Vercel accepted the static snapshot deployment request", "status", resp.StatusCode)
 }

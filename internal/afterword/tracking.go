@@ -52,6 +52,13 @@ func scanTrackedMedia(scanner rowScanner) (TrackedMedia, error) {
 		value := int(total.Int32)
 		item.ProgressTotal = &value
 	}
+	if item.Category == "games" || item.Category == "movies" {
+		item.ProgressCurrent = nil
+		item.ProgressTotal = nil
+	}
+	if item.Category == "movies" && item.Status == "in_progress" {
+		item.Status = "waitlist"
+	}
 	item.UpdatedAt = updated.Format(time.RFC3339)
 	return item, nil
 }
@@ -192,6 +199,14 @@ func (a *App) saveTracked(w http.ResponseWriter, r *http.Request) {
 	if !trackingStatuses[request.Status] {
 		writeError(w, 400, "Unknown tracking status.")
 		return
+	}
+	if category == "movies" && request.Status == "in_progress" {
+		writeError(w, 400, "Movies can only stay on the waitlist until they are added to reviews.")
+		return
+	}
+	if category == "games" || category == "movies" {
+		request.Current = nil
+		request.Total = nil
 	}
 	if request.Current != nil && *request.Current < 0 || request.Total != nil && *request.Total <= 0 || request.Current != nil && request.Total != nil && *request.Current > *request.Total {
 		writeError(w, 400, "Progress values must be non-negative and current progress cannot exceed the total.")

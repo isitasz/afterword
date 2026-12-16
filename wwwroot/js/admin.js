@@ -109,12 +109,13 @@ async function refreshTrackingAdminList(){
   try{
     const items=await api('/api/tracking');
     const visible=items.filter(item=>item.status===adminTrackingTab);
-    list.innerHTML=`<div class="tracking-admin-columns">${trackingCategories.map(category=>{
+    const visibleCategories=adminTrackingTab==='in_progress'?trackingCategories.filter(category=>category.key!=='movies'):trackingCategories;
+    list.innerHTML=`<div class="tracking-admin-columns">${visibleCategories.map(category=>{
       const categoryItems=visible.filter(item=>item.category===category.key);
       const cards=categoryItems.length?categoryItems.map(item=>{
         const image=/^(https:\/\/|\/api\/)/i.test(item.image||'')?`<img src="${escapeHtml(item.image)}" alt="" loading="lazy">`:'<span class="tracking-admin-no-image">·</span>';
         const controls=adminTrackingTab==='waitlist'
-          ? `<button class="button ghost" type="button" data-tracking-start data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}">in progress</button>`
+          ? category.key==='movies'?'':`<button class="button ghost" type="button" data-tracking-start data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}">in progress</button>`
           : `<button class="button ghost" type="button" data-tracking-waitlist data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}">waitlist</button>`;
         const progress=adminTrackingTab==='in_progress'&&['books','animes'].includes(category.key)
           ? `<form class="tracking-admin-progress" data-tracking-progress-form data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}"><label><span>${category.key==='books'?'pages read':'episodes watched'}</span><input name="current" type="number" min="0" ${item.progressTotal?`max="${item.progressTotal}"`:''} value="${item.progressCurrent??0}" aria-label="${category.key==='books'?'Pages read':'Episodes watched'}" required></label><label><span>total</span><input name="total" type="number" min="1" value="${item.progressTotal??''}" aria-label="Total ${category.key==='books'?'pages':'episodes'}"></label><button class="button ghost" type="submit">save progress</button></form>`

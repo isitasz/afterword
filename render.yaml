@@ -15,3 +15,5 @@ services:
         sync: false
       - key: APP_SETTINGS_ENCRYPTION_KEY
         sync: false
+      - key: VERCEL_DEPLOY_HOOK
+        sync: false

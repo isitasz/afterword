@@ -23,14 +23,15 @@ function coverMarkup(item) {
   return url ? `<img src="${url}" alt="" loading="lazy">` : '<div class="tracking-no-art">No cover</div>';
 }
 function trackedCard(category, entry) {
-  const current = entry.progressCurrent ?? '';
-  const total = entry.progressTotal ?? '';
+  const supportsProgress = ['books', 'animes'].includes(category.key);
+  const current = supportsProgress ? entry.progressCurrent ?? '' : '';
+  const total = supportsProgress ? entry.progressTotal ?? '' : '';
   const percentage = total ? Math.min(100, Math.round((Number(current || 0) / Number(total)) * 100)) : 0;
   const unit = category.key === 'books' ? 'pages' : category.key === 'animes' ? 'episodes' : 'items';
   const progressText = total
     ? `${esc(current || 0)} / ${esc(total)} ${unit} · ${percentage}%`
     : current !== '' ? `${esc(current)} ${unit}` : 'Progress not recorded';
-  const progressMarkup = entry.status === 'in_progress'
+  const progressMarkup = supportsProgress && entry.status === 'in_progress'
     ? `<div class="tracking-progress-readonly">${progressText}<div class="tracking-meter" role="progressbar" aria-valuenow="${percentage}" aria-valuemin="0" aria-valuemax="100"><span style="width:${percentage}%"></span></div></div>`
     : '';
   const cardImage = entry.isCustom
@@ -55,7 +56,8 @@ function renderColumn(category) {
 }
 function render() {
   document.querySelectorAll('.tracking-tabs button').forEach(button => button.classList.toggle('active', button.dataset.tab === activeTab));
-  document.getElementById('tracking-columns').innerHTML = categories.map(renderColumn).join('');
+  const visibleCategories = activeTab === 'in_progress' ? categories.filter(category => category.key !== 'movies') : categories;
+  document.getElementById('tracking-columns').innerHTML = visibleCategories.map(renderColumn).join('');
 }
 async function refresh() {
   const localDevelopment = ['localhost', '127.0.0.1'].includes(window.location.hostname);
