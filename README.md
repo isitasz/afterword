@@ -11,11 +11,11 @@ this project marks the evolution of a local c# desktop application (which origin
 
 first release · functional MVP
 
-- [x] **connect C# to neon:** persist data in PostgreSQL instead of local JSON files.
-- [x] **turn C# into a web API:** routes to read and manage books, games, movies, and anime.
+- [x] **connect the API to neon:** persist data in PostgreSQL instead of local JSON files.
+- [x] **build a web API:** routes to read and manage books, games, movies, and anime.
 - [x] **build the web interface:** public catalog and `/admin` panel with login, title search through external APIs, forms, editing, deletion, and API key settings.
 - [x] **migrate the old catalogs:** records imported from the JSON files are stored in Neon; review the counts for each category before launch.
-- [x] **complete the catalog scope:** individual detail pages and consumption statuses (planned, in progress, completed, and abandoned).
+- [x] **complete the catalog scope:** category pages and logged consumption history.
 - [x] **deploy and validate:** host the API and website and validate the complete workflow.
 
 **launch criteria:** ; the API, admin panel, and public catalog are deployed. you can create, edit, and delete media through the browser. catalog changes made through the admin panel trigger a new Vercel deployment so the public static catalog can be refreshed. the data remains available even when the free API service is suspended.
@@ -26,7 +26,7 @@ first release · functional MVP
 
 turn the catalog into a source of historical data.
 
-- a separate waitlist for each media category.
+- a separate waitlist and progress view for each media category.
 - manual queue ordering.
 - dates for adding, starting, and completing an item.
 - history of status changes.
@@ -35,7 +35,7 @@ turn the catalog into a source of historical data.
 
 **launch criteria:** the system can answer not only what you are currently consuming, but also how your habits change over time.
 
-**status:** on-going.
+**status:** tracking views and status transitions implemented; history and queue ordering remain planned.
 
 ### V3 — data engineering pipeline
 
@@ -73,14 +73,18 @@ optional improvements.
 | part | technology | responsibility |
 | --- | --- | --- |
 | Website and admin panel | HTML, CSS, and JavaScript | public catalog and `/admin` area |
-| API | C# and ASP.NET Core 10 | admin login, external API integrations, and read/write operations |
-| database | neon PostgreSQL and Npgsql | books, games, movies, anime, and API key settings |
+| API | Go and `net/http` | admin login, external API integrations, and read/write operations |
+| database | neon PostgreSQL and pgx | books, games, movies, anime, and API key settings |
 | published website | vercel | serves the pages and the static catalog snapshot |
 | published API | render | handles admin operations and accesses Neon |
 
 the website and admin panel are in english; reviews are displayed in the language in which they were written.
 
-the database uses separate tables for each category. it does not use a single `media` table with `jsonb` columns. the API creates the basic schema when it starts. versioned schema migrations are a future improvement.
+the catalog keeps separate tables for each category. Personal tracking lives in `media_tracking`, keyed by category and the existing catalog ID, so a status change does not create another media record. The additive migration is `Migrations/001_media_tracking.sql`; startup applies the same idempotent schema setup. Existing catalog rows are unchanged.
+
+### personal tracking: `/espera`
+
+The home page links to a private tracking page. Sign in with the existing admin account to add catalog items to a category-specific waitlist, draw a random item from that category's waitlist, or move an item through `waitlist`, `in_progress`, `completed`, and `dropped`. In-progress cards accept a current and total value for pages, episodes, play percentage, or other progress. Movie tracking can use the same values or simply transition to completed.
 
 ### static catalog snapshot
 
@@ -94,7 +98,7 @@ games, movies, and anime use image URLs provided by external APIs. the catalog s
 
 ### requirements
 
-- .NET 10 SDK.
+- Go 1.25 or newer.
 - access to a PostgreSQL database (preferably on neon).
 
 ### configuration
@@ -109,22 +113,35 @@ to generate a new key in PowerShell:
 [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 ```
 
-run the API:
+run the API and serve the local frontend:
 
 ```powershell
-dotnet run --project MediaManager.csproj --launch-profile Afterword.Api
+$env:ASPNETCORE_ENVIRONMENT = "Development"
+go run ./cmd/afterword
 ```
 
-the local profile runs at `http://localhost:5000`. the website and API are served together: open `/` for the catalog and `/admin` for the admin panel. in development, the pages call the API directly.
+The API listens on port `10000` by default (`PORT` can override it). Open `http://localhost:10000/` for the catalog, `/admin` for the admin panel, and `/espera` for tracking. Local development reads the same `configuration.json` and `NEON_CONNECTION_STRING` settings as the previous API.
+
+Run the Go unit tests with `go test ./...`.
 
 ## Deployment: GitHub, Render, Vercel, and Neon
 
 1. **gitHub:** push the project code. `.gitignore` excludes local configuration, secrets, generated files, the temporary folder, and the old Avalonia files. `configuration.example.json` contains only empty fields and can be committed.
-2. **render:** create the service from `render.yaml`. Set `NEON_CONNECTION_STRING`, `Admin__Username`, `Admin__Password`, and `APP_SETTINGS_ENCRYPTION_KEY` as service secrets. The encryption key is separate from the Google Books, TMDB, and RAWG API keys; use the same encryption key if those API keys were already saved in Neon.
+2. **render:** redeploy the existing service from `render.yaml`. The Dockerfile now builds and runs Go. Keep the current `NEON_CONNECTION_STRING`, `Admin__Username`, `Admin__Password`, `APP_SETTINGS_ENCRYPTION_KEY`, and `VERCEL_DEPLOY_HOOK` values. In particular, keep the existing encryption key: Go reads the existing AES-GCM encrypted keys from Neon using the same key, nonce, and authentication-tag fields. No secret rename or data migration is needed for the language switch.
 3. **vercel:** import the same repository with the framework preset set to **Other** and set `AFTERWORD_API_ORIGIN` to the public HTTPS URL of the Render API, without a trailing slash. The root `vercel.json` configures the static output (`wwwroot`) and proxies `/api/*` to the Render service. The build runs `npm run build` and generates the first static snapshot from the database. If the Render service URL changes, update the rewrite destination in `vercel.json` too.
 4. **move the external API keys:** the keys in your local `configuration.json` are not sent to GitHub or copied to Render. After the website is deployed, open `/admin`, sign in, and select the gear-shaped **Settings** tab. Copy `ExternalApis.GoogleBooksApiKey`, `ExternalApis.TmdbApiKey`, and `ExternalApis.RawgApiKey` from your private local `configuration.json` into their matching fields, then save. The API encrypts the keys and stores them in Neon. Before saving, make sure `APP_SETTINGS_ENCRYPTION_KEY` is set on Render. The fields stay blank after saving; the status beside each field shows whether a key is configured. Do not put these API keys in `vercel.json`, GitHub, or Vercel environment variables.
 5. **automatic updates:** create a Deploy Hook for the production branch in the Vercel project's Git settings. Then add its URL manually as `VERCEL_DEPLOY_HOOK` in the Render service's environment variables. This URL is secret and must not be committed to GitHub.
 6. **validation and backups:** open the deployed catalogs, test admin login and CRUD operations, confirm that a write triggers a new deployment, and configure a database backup plan.
+
+The ASP.NET cookie cannot be validated by the Go API. On the first visit after deploy, sign in again once; the Go API then issues the `afterword.admin` session cookie. The configured username and password stay the same.
+
+### Low-cost hosting notes
+
+Vercel's Hobby plan is free for personal projects. Render's free web services sleep after 15 minutes without inbound traffic and take about a minute to wake, so the first admin login or tracking request after idle may appear stuck while the API starts. That delay is a hosting cold start, not by itself evidence that the password check is broken. Keeping the static site on Vercel and Neon for PostgreSQL preserves the existing low-cost setup. One free alternative to compare for the API is Koyeb: its free instance sleeps after an hour, but is limited to 512 MB RAM / 0.1 vCPU and only Frankfurt or Washington, D.C.; Koyeb describes this tier as for previews and hobby projects. This may mean fewer wake-ups, with a latency and resource tradeoff. An always-on Render instance requires paid compute. [Vercel Hobby plan](https://vercel.com/docs/plans/hobby), [Render free web service limitations](https://render.com/docs/free), [Koyeb instance limits](https://www.koyeb.com/docs/reference/instances).
+
+### Language direction
+
+The deployed API is Go. It keeps the existing route paths and JSON field names so the frontend, Vercel snapshot build, and current Render secrets continue to work. The old `.NET` project files remain in the repository as migration history; the Docker deployment does not build or run them.
 
 ## Security and local files
 
@@ -152,4 +169,7 @@ the local profile runs at `http://localhost:5000`. the website and API are serve
 | GET | `/api/admin/session` | Checks the current session |
 | POST | `/api/admin/logout` | Ends the session |
 | GET / PUT | `/api/admin/settings` | Reads and saves API key settings |
+| GET | `/api/tracking` | Lists tracked catalog items; admin session required |
+| GET | `/api/tracking/random/{category}` | Selects a random waitlist item in one category; admin session required |
+| PUT | `/api/tracking/{category}/{mediaId}` | Adds an item to the waitlist or changes its status/progress; admin session required |
 

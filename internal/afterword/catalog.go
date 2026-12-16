@@ -1,0 +1,497 @@
+package afterword
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"net/url"
+	"strings"
+	"unicode"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func (a *App) getBooks(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.db.Query(r.Context(), `SELECT id,title,author,year,rating,date_read,physical,tags,review,cover_data IS NOT NULL FROM books ORDER BY database_id`)
+	if err != nil {
+		a.databaseError(w, err)
+		return
+	}
+	defer rows.Close()
+	items := make([]Book, 0)
+	for rows.Next() {
+		var b Book
+		var hasCover bool
+		if err := rows.Scan(&b.ID, &b.Title, &b.Author, &b.Year, &b.Rating, &b.DateRead, &b.Physical, &b.Tags, &b.Review, &hasCover); err != nil {
+			a.databaseError(w, err)
+			return
+		}
+		if b.Tags == nil {
+			b.Tags = []string{}
+		}
+		if hasCover {
+			b.Cover = bookCoverURL(b.ID, b.Title)
+		}
+		items = append(items, b)
+	}
+	if err := rows.Err(); err != nil {
+		a.databaseError(w, err)
+		return
+	}
+	writeJSON(w, 200, items)
+}
+
+func (a *App) getBook(w http.ResponseWriter, r *http.Request) {
+	b, err := a.findBook(r.Context(), r.PathValue("id"))
+	if err != nil {
+		if isPGNoRows(err) {
+			writeError(w, 404, "Book not found.")
+		} else {
+			a.databaseError(w, err)
+		}
+		return
+	}
+	writeJSON(w, 200, b)
+}
+
+func (a *App) findBook(ctx context.Context, id string) (Book, error) {
+	var b Book
+	var hasCover bool
+	err := a.db.QueryRow(ctx, `SELECT id,title,author,year,rating,date_read,physical,tags,review,cover_data IS NOT NULL FROM books WHERE id=$1 ORDER BY database_id LIMIT 1`, id).Scan(&b.ID, &b.Title, &b.Author, &b.Year, &b.Rating, &b.DateRead, &b.Physical, &b.Tags, &b.Review, &hasCover)
+	if b.Tags == nil {
+		b.Tags = []string{}
+	}
+	if hasCover {
+		b.Cover = bookCoverURL(b.ID, b.Title)
+	}
+	return b, err
+}
+
+func bookCoverURL(id, title string) string {
+	return "/api/books/" + url.PathEscape(id) + "/cover?title=" + url.QueryEscape(title)
+}
+
+func (a *App) getBookCover(w http.ResponseWriter, r *http.Request) {
+	var data []byte
+	var contentType string
+	err := a.db.QueryRow(r.Context(), `SELECT cover_data,COALESCE(cover_content_type,'image/jpeg') FROM books WHERE id=$1 AND ($2::text IS NULL OR title=$2) AND cover_data IS NOT NULL ORDER BY database_id LIMIT 1`, r.PathValue("id"), nullableString(r.URL.Query().Get("title"))).Scan(&data, &contentType)
+	if err != nil {
+		if isPGNoRows(err) {
+			http.NotFound(w, r)
+		} else {
+			a.databaseError(w, err)
+		}
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.WriteHeader(200)
+	_, _ = w.Write(data)
+}
+
+func (a *App) createBook(w http.ResponseWriter, r *http.Request) {
+	var request Book
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	if !validTitleRating(w, request.Title, request.Rating) {
+		return
+	}
+	metadata := a.searchBook(r.Context(), request.Title)
+	cover, contentType := a.fetchCover(metadata.Cover)
+	b := Book{ID: slug(request.Title), Title: strings.TrimSpace(request.Title), Author: metadata.Author, Year: metadata.Year, Rating: request.Rating, DateRead: request.DateRead, Physical: request.Physical, Tags: request.Tags, Review: request.Review}
+	if b.Tags == nil {
+		b.Tags = []string{}
+	}
+	_, err := a.db.Exec(r.Context(), `INSERT INTO books(id,title,author,year,rating,date_read,physical,tags,review,cover_data,cover_content_type) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, b.ID, b.Title, b.Author, b.Year, b.Rating, b.DateRead, b.Physical, b.Tags, b.Review, cover, contentType)
+	if err != nil {
+		a.databaseError(w, err)
+		return
+	}
+	a.publishSnapshot(r.Context())
+	w.Header().Set("Location", "/api/books/"+url.PathEscape(b.ID))
+	writeJSON(w, 201, b)
+}
+
+func (a *App) updateBook(w http.ResponseWriter, r *http.Request) {
+	var b Book
+	if !decodeJSON(w, r, &b) {
+		return
+	}
+	if !validTitleRating(w, b.Title, b.Rating) {
+		return
+	}
+	if b.Tags == nil {
+		b.Tags = []string{}
+	}
+	command, err := a.db.Exec(r.Context(), `UPDATE books SET title=$2,rating=$3,date_read=$4,physical=$5,tags=$6,review=$7 WHERE id=$1`, r.PathValue("id"), b.Title, b.Rating, b.DateRead, b.Physical, b.Tags, b.Review)
+	if err != nil {
+		a.databaseError(w, err)
+		return
+	}
+	if command.RowsAffected() == 0 {
+		writeError(w, 404, "Book not found.")
+		return
+	}
+	a.publishSnapshot(r.Context())
+	w.WriteHeader(204)
+}
+func (a *App) deleteBook(w http.ResponseWriter, r *http.Request) { a.deleteCatalog(w, r, "books") }
+func (a *App) refreshBookCover(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Title string `json:"title"`
+	}
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	if strings.TrimSpace(request.Title) == "" {
+		writeError(w, 400, "Book title is required to search for a cover.")
+		return
+	}
+	metadata := a.searchBook(r.Context(), request.Title)
+	if metadata.Cover == "" {
+		writeError(w, 404, "The cover source did not return a valid image for this book.")
+		return
+	}
+	data, mime := a.fetchCover(metadata.Cover)
+	if len(data) == 0 {
+		writeError(w, 404, "The cover source did not return a valid image for this book.")
+		return
+	}
+	command, err := a.db.Exec(r.Context(), `UPDATE books SET cover_data=$3,cover_content_type=$4 WHERE id=$1 AND title=$2 AND cover_data IS NULL`, r.PathValue("id"), request.Title, data, mime)
+	if err != nil {
+		a.databaseError(w, err)
+		return
+	}
+	if command.RowsAffected() == 0 {
+		writeError(w, 404, "The cover source did not return a valid image for this book.")
+		return
+	}
+	a.publishSnapshot(r.Context())
+	writeJSON(w, 200, map[string]bool{"coverUpdated": true})
+}
+
+func (a *App) getGames(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.db.Query(r.Context(), `SELECT id,title,link,hours,rating,date_played,owned,review,poster FROM games ORDER BY database_id`)
+	if err != nil {
+		a.databaseError(w, err)
+		return
+	}
+	defer rows.Close()
+	items := make([]Game, 0)
+	for rows.Next() {
+		var x Game
+		if err := rows.Scan(&x.ID, &x.Title, &x.Link, &x.Hours, &x.Rating, &x.DatePlayed, &x.Owned, &x.Review, &x.Poster); err != nil {
+			a.databaseError(w, err)
+			return
+		}
+		items = append(items, x)
+	}
+	if err := rows.Err(); err != nil {
+		a.databaseError(w, err)
+		return
+	}
+	writeJSON(w, 200, items)
+}
+func (a *App) getGame(w http.ResponseWriter, r *http.Request) {
+	var x Game
+	err := a.db.QueryRow(r.Context(), `SELECT id,title,link,hours,rating,date_played,owned,review,poster FROM games WHERE id=$1 ORDER BY database_id LIMIT 1`, r.PathValue("id")).Scan(&x.ID, &x.Title, &x.Link, &x.Hours, &x.Rating, &x.DatePlayed, &x.Owned, &x.Review, &x.Poster)
+	if err != nil {
+		a.notFoundOrDatabase(w, err, "Game not found.")
+		return
+	}
+	writeJSON(w, 200, x)
+}
+func (a *App) createGame(w http.ResponseWriter, r *http.Request) {
+	var x Game
+	if !decodeJSON(w, r, &x) {
+		return
+	}
+	if !validTitleRating(w, x.Title, x.Rating) {
+		return
+	}
+	poster, link, ok := a.searchRawg(r.Context(), x.Title)
+	if !ok {
+		writeError(w, 404, "No matching game metadata was found.")
+		return
+	}
+	x.ID = slug(x.Title)
+	x.Link = link
+	x.Poster = poster
+	_, err := a.db.Exec(r.Context(), `INSERT INTO games(id,title,link,hours,rating,date_played,owned,review,poster) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, x.ID, x.Title, x.Link, x.Hours, x.Rating, x.DatePlayed, x.Owned, x.Review, x.Poster)
+	if err != nil {
+		a.databaseError(w, err)
+		return
+	}
+	a.publishSnapshot(r.Context())
+	w.Header().Set("Location", "/api/games/"+url.PathEscape(x.ID))
+	writeJSON(w, 201, x)
+}
+func (a *App) updateGame(w http.ResponseWriter, r *http.Request) {
+	var x Game
+	if !decodeJSON(w, r, &x) {
+		return
+	}
+	if !validTitleRating(w, x.Title, x.Rating) {
+		return
+	}
+	c, e := a.db.Exec(r.Context(), `UPDATE games SET title=$2,link=$3,hours=$4,rating=$5,date_played=$6,owned=$7,review=$8,poster=$9 WHERE id=$1`, r.PathValue("id"), x.Title, x.Link, x.Hours, x.Rating, x.DatePlayed, x.Owned, x.Review, x.Poster)
+	if e != nil {
+		a.databaseError(w, e)
+		return
+	}
+	if c.RowsAffected() == 0 {
+		writeError(w, 404, "Game not found.")
+		return
+	}
+	a.publishSnapshot(r.Context())
+	w.WriteHeader(204)
+}
+func (a *App) deleteGame(w http.ResponseWriter, r *http.Request) { a.deleteCatalog(w, r, "games") }
+
+func (a *App) getMovies(w http.ResponseWriter, r *http.Request) {
+	rows, e := a.db.Query(r.Context(), `SELECT id,title,year,rating,date_watched,cinema,review,poster FROM movies ORDER BY database_id`)
+	if e != nil {
+		a.databaseError(w, e)
+		return
+	}
+	defer rows.Close()
+	items := make([]Movie, 0)
+	for rows.Next() {
+		var x Movie
+		if e := rows.Scan(&x.ID, &x.Title, &x.Year, &x.Rating, &x.DateWatched, &x.Cinema, &x.Review, &x.Poster); e != nil {
+			a.databaseError(w, e)
+			return
+		}
+		items = append(items, x)
+	}
+	if e := rows.Err(); e != nil {
+		a.databaseError(w, e)
+		return
+	}
+	writeJSON(w, 200, items)
+}
+func (a *App) getMovie(w http.ResponseWriter, r *http.Request) {
+	var x Movie
+	e := a.db.QueryRow(r.Context(), `SELECT id,title,year,rating,date_watched,cinema,review,poster FROM movies WHERE id=$1 ORDER BY database_id LIMIT 1`, r.PathValue("id")).Scan(&x.ID, &x.Title, &x.Year, &x.Rating, &x.DateWatched, &x.Cinema, &x.Review, &x.Poster)
+	if e != nil {
+		a.notFoundOrDatabase(w, e, "Movie not found.")
+		return
+	}
+	writeJSON(w, 200, x)
+}
+func (a *App) createMovie(w http.ResponseWriter, r *http.Request) {
+	var x Movie
+	if !decodeJSON(w, r, &x) {
+		return
+	}
+	if !validTitleRating(w, x.Title, x.Rating) {
+		return
+	}
+	metadata, ok := a.searchMovie(r.Context(), x.Title)
+	if !ok {
+		writeError(w, 404, "No matching movie metadata was found.")
+		return
+	}
+	x.ID = slug(metadata.Title)
+	x.Title = metadata.Title
+	x.Year = metadata.Year
+	x.Poster = metadata.Poster
+	x.Director = metadata.Director
+	_, e := a.db.Exec(r.Context(), `INSERT INTO movies(id,title,year,rating,date_watched,cinema,review,poster) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, x.ID, x.Title, x.Year, x.Rating, x.DateWatched, x.Cinema, x.Review, x.Poster)
+	if e != nil {
+		a.databaseError(w, e)
+		return
+	}
+	a.publishSnapshot(r.Context())
+	w.Header().Set("Location", "/api/movies/"+url.PathEscape(x.ID))
+	writeJSON(w, 201, x)
+}
+func (a *App) updateMovie(w http.ResponseWriter, r *http.Request) {
+	var x Movie
+	if !decodeJSON(w, r, &x) {
+		return
+	}
+	if !validTitleRating(w, x.Title, x.Rating) {
+		return
+	}
+	c, e := a.db.Exec(r.Context(), `UPDATE movies SET title=$2,year=$3,rating=$4,date_watched=$5,cinema=$6,review=$7,poster=$8 WHERE id=$1`, r.PathValue("id"), x.Title, x.Year, x.Rating, x.DateWatched, x.Cinema, x.Review, x.Poster)
+	if e != nil {
+		a.databaseError(w, e)
+		return
+	}
+	if c.RowsAffected() == 0 {
+		writeError(w, 404, "Movie not found.")
+		return
+	}
+	a.publishSnapshot(r.Context())
+	w.WriteHeader(204)
+}
+func (a *App) deleteMovie(w http.ResponseWriter, r *http.Request) { a.deleteCatalog(w, r, "movies") }
+
+func (a *App) getAnimes(w http.ResponseWriter, r *http.Request) {
+	rows, e := a.db.Query(r.Context(), `SELECT id,title,episodes,rating,date_watched,anime_type,manga,review,poster FROM animes ORDER BY database_id`)
+	if e != nil {
+		a.databaseError(w, e)
+		return
+	}
+	defer rows.Close()
+	items := make([]Anime, 0)
+	for rows.Next() {
+		var x Anime
+		if e := rows.Scan(&x.ID, &x.Title, &x.Episodes, &x.Rating, &x.DateWatched, &x.AnimeType, &x.Manga, &x.Review, &x.Poster); e != nil {
+			a.databaseError(w, e)
+			return
+		}
+		items = append(items, x)
+	}
+	if e := rows.Err(); e != nil {
+		a.databaseError(w, e)
+		return
+	}
+	writeJSON(w, 200, items)
+}
+func (a *App) getAnime(w http.ResponseWriter, r *http.Request) {
+	var x Anime
+	e := a.db.QueryRow(r.Context(), `SELECT id,title,episodes,rating,date_watched,anime_type,manga,review,poster FROM animes WHERE id=$1 ORDER BY database_id LIMIT 1`, r.PathValue("id")).Scan(&x.ID, &x.Title, &x.Episodes, &x.Rating, &x.DateWatched, &x.AnimeType, &x.Manga, &x.Review, &x.Poster)
+	if e != nil {
+		a.notFoundOrDatabase(w, e, "Anime not found.")
+		return
+	}
+	writeJSON(w, 200, x)
+}
+func (a *App) createAnime(w http.ResponseWriter, r *http.Request) {
+	var x Anime
+	if !decodeJSON(w, r, &x) {
+		return
+	}
+	if !validTitleRating(w, x.Title, x.Rating) {
+		return
+	}
+	episodes, poster, ok := a.searchAnime(r.Context(), x.Title)
+	if !ok {
+		writeError(w, 404, "No matching anime metadata was found.")
+		return
+	}
+	x.ID = slug(x.Title)
+	x.Episodes = episodes
+	x.Poster = poster
+	_, e := a.db.Exec(r.Context(), `INSERT INTO animes(id,title,episodes,rating,date_watched,anime_type,manga,review,poster) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, x.ID, x.Title, x.Episodes, x.Rating, x.DateWatched, x.AnimeType, x.Manga, x.Review, x.Poster)
+	if e != nil {
+		a.databaseError(w, e)
+		return
+	}
+	a.publishSnapshot(r.Context())
+	w.Header().Set("Location", "/api/animes/"+url.PathEscape(x.ID))
+	writeJSON(w, 201, x)
+}
+func (a *App) updateAnime(w http.ResponseWriter, r *http.Request) {
+	var x Anime
+	if !decodeJSON(w, r, &x) {
+		return
+	}
+	if !validTitleRating(w, x.Title, x.Rating) {
+		return
+	}
+	c, e := a.db.Exec(r.Context(), `UPDATE animes SET title=$2,episodes=$3,rating=$4,date_watched=$5,anime_type=$6,manga=$7,review=$8,poster=$9 WHERE id=$1`, r.PathValue("id"), x.Title, x.Episodes, x.Rating, x.DateWatched, x.AnimeType, x.Manga, x.Review, x.Poster)
+	if e != nil {
+		a.databaseError(w, e)
+		return
+	}
+	if c.RowsAffected() == 0 {
+		writeError(w, 404, "Anime not found.")
+		return
+	}
+	a.publishSnapshot(r.Context())
+	w.WriteHeader(204)
+}
+func (a *App) deleteAnime(w http.ResponseWriter, r *http.Request) { a.deleteCatalog(w, r, "animes") }
+
+func (a *App) deleteCatalog(w http.ResponseWriter, r *http.Request, table string) {
+	if _, ok := trackingCategories[table]; !ok {
+		writeError(w, 400, "Unknown category.")
+		return
+	}
+	c, e := a.db.Exec(r.Context(), "DELETE FROM "+table+" WHERE id=$1", r.PathValue("id"))
+	if e != nil {
+		a.databaseError(w, e)
+		return
+	}
+	if c.RowsAffected() == 0 {
+		writeError(w, 404, "Media item not found.")
+		return
+	}
+	a.publishSnapshot(r.Context())
+	w.WriteHeader(204)
+}
+func (a *App) notFoundOrDatabase(w http.ResponseWriter, err error, message string) {
+	if isPGNoRows(err) {
+		writeError(w, 404, message)
+	} else {
+		a.databaseError(w, err)
+	}
+}
+func (a *App) databaseError(w http.ResponseWriter, err error) {
+	a.logger.Error("database operation failed", "error", err)
+	writeError(w, 500, "Database operation failed.")
+}
+func isPGNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
+func nullableString(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+func validTitleRating(w http.ResponseWriter, title string, rating float64) bool {
+	if strings.TrimSpace(title) == "" {
+		writeError(w, 400, "Title is required.")
+		return false
+	}
+	if rating < 0 || rating > 5 || isNaN(rating) || isInf(rating) {
+		writeError(w, 400, "Rating must be between 0 and 5.")
+		return false
+	}
+	return true
+}
+func slug(value string) string {
+	var b strings.Builder
+	hyphen := false
+	for _, r := range strings.ToLower(strings.TrimSpace(value)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+			hyphen = false
+		} else if !hyphen {
+			b.WriteByte('-')
+			hyphen = true
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+func isNaN(value float64) bool { return math.IsNaN(value) }
+func isInf(value float64) bool { return math.IsInf(value, 0) }
+func (a *App) publishSnapshot(ctx context.Context) {
+	hook := strings.TrimSpace(a.config.VercelDeployHook)
+	if hook == "" {
+		return
+	}
+	u, err := url.Parse(hook)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		a.logger.Error("invalid VERCEL_DEPLOY_HOOK; snapshot not triggered")
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hook, nil)
+	if err != nil {
+		return
+	}
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		a.logger.Error("could not trigger catalog snapshot deploy", "errorType", fmt.Sprintf("%T", err))
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		a.logger.Error("Vercel rejected snapshot deployment", "status", resp.StatusCode)
+	}
+}

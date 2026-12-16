@@ -1,17 +1,19 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM golang:1.25-alpine AS build
 WORKDIR /src
 
-COPY MediaManager.csproj ./
-RUN dotnet restore MediaManager.csproj
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/afterword ./cmd/afterword
 
-COPY . ./
-RUN dotnet publish MediaManager.csproj -c Release -o /app/publish --no-restore
-
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM alpine:3.22 AS runtime
+RUN apk add --no-cache ca-certificates && addgroup -S afterword && adduser -S -G afterword afterword
 WORKDIR /app
-COPY --from=build /app/publish ./
+COPY --from=build /out/afterword /app/afterword
 
-ENV ASPNETCORE_HTTP_PORTS=10000
+ENV PORT=10000
 EXPOSE 10000
 
-ENTRYPOINT ["dotnet", "Afterword.Api.dll"]
+USER afterword
+ENTRYPOINT ["/app/afterword"]
