@@ -66,15 +66,13 @@ func (a *App) setFavorite(w http.ResponseWriter, r *http.Request) {
 				a.databaseError(w, err)
 				return
 			}
-			if count == 3 {
+			if !configured {
 				if _, err := tx.Exec(ctx, `INSERT INTO media_favorite_settings(category) VALUES($1) ON CONFLICT DO NOTHING`, category); err != nil {
 					a.databaseError(w, err)
 					return
 				}
-				shouldPublish = true
-			} else if configured {
-				shouldPublish = true
 			}
+			shouldPublish = true
 		}
 	} else {
 		command, err := tx.Exec(ctx, `DELETE FROM media_favorites WHERE category=$1 AND media_id=$2`, category, id)
@@ -82,7 +80,7 @@ func (a *App) setFavorite(w http.ResponseWriter, r *http.Request) {
 			a.databaseError(w, err)
 			return
 		}
-		shouldPublish = configured && command.RowsAffected() > 0
+		shouldPublish = command.RowsAffected() > 0
 	}
 
 	if err := tx.Commit(ctx); err != nil {

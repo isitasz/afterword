@@ -56,7 +56,6 @@ function renderFavorites(kind, entries) {
     target.innerHTML = Array.from({length:4}, () => '<div class="favorite-card empty-favorite">♡</div>').join('');
     return;
   }
-  if (!entries.some(item => item.favoritesConfigured)) return;
   const favorites = entries.filter(item => item.favorite).slice(0, 4);
   target.innerHTML = Array.from({length:4}, (_, index) => {
     const item = favorites[index];
