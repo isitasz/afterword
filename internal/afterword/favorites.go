@@ -58,8 +58,8 @@ func (a *App) setFavorite(w http.ResponseWriter, r *http.Request) {
 				a.databaseError(w, err)
 				return
 			}
-			if count >= 4 {
-				writeError(w, http.StatusConflict, "Choose up to four favorites in this category.")
+			if count >= 5 {
+				writeError(w, http.StatusConflict, "Choose up to five favorites in this category.")
 				return
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO media_favorites(category,media_id) VALUES($1,$2)`, category, id); err != nil {

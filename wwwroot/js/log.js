@@ -53,7 +53,7 @@ function renderFavorites(kind, entries) {
   const target = document.querySelector('.favorites-grid');
   if (!target) return;
   if (!entries.length) {
-    target.innerHTML = Array.from({length:4}, () => '<div class="favorite-card empty-favorite">♡</div>').join('');
+    target.innerHTML = Array.from({length:5}, () => '<div class="favorite-card empty-favorite">♡</div>').join('');
     return;
   }
   const seen = new Set();
@@ -62,8 +62,8 @@ function renderFavorites(kind, entries) {
     if (!item.favorite || seen.has(key)) return false;
     seen.add(key);
     return true;
-  }).slice(0, 4);
-  target.innerHTML = Array.from({length:4}, (_, index) => {
+  }).slice(0, 5);
+  target.innerHTML = Array.from({length:5}, (_, index) => {
     const item = favorites[index];
     if (!item) return '<div class="favorite-card empty-favorite">♡</div>';
     const title = esc(item.title || 'Untitled');

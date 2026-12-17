@@ -194,7 +194,7 @@ async function loadMediaList(section){
   try{
     const items=await api(type.route);
     const favoriteCount=new Set(items.filter(item=>item.favorite).map(item=>String(item.id||item.title||'').toLowerCase())).size;
-    const favoritesNote=`<p class="settings-note">${favoriteCount}/4 favorites selected. Choose up to four titles; repeat entries share one favorite.</p>`;
+    const favoritesNote=`<p class="settings-note">${favoriteCount}/5 favorites selected. Choose up to five titles; repeat entries share one favorite.</p>`;
     if(!items.length){list.innerHTML=`${favoritesNote}<p class="settings-note">No items yet.</p>`;return;}
     list.innerHTML=favoritesNote+items.map((item,index)=>{
       const thumb=item.cover||item.poster||'';
@@ -202,7 +202,7 @@ async function loadMediaList(section){
       const date=item.dateRead||item.datePlayed||item.dateWatched||'No date';
       const refreshButton=section==='books'&&!item.cover?`<button type="button" class="button ghost" data-refresh-cover="${index}">find cover</button>`:'';
       const isFavorite=Boolean(item.favorite);
-      const favoriteButton=`<button type="button" class="button ghost favorite-toggle ${isFavorite?'active':''}" data-favorite="${index}" aria-label="${isFavorite?'Remove from':'Add to'} favorites" aria-pressed="${isFavorite}" title="${isFavorite?'Remove from':'Add to'} favorites" ${!isFavorite&&favoriteCount>=4?'disabled':''}>${isFavorite?'★':'☆'}</button>`;
+      const favoriteButton=`<button type="button" class="button ghost favorite-toggle ${isFavorite?'active':''}" data-favorite="${index}" aria-label="${isFavorite?'Remove from':'Add to'} favorites" aria-pressed="${isFavorite}" title="${isFavorite?'Remove from':'Add to'} favorites" ${!isFavorite&&favoriteCount>=5?'disabled':''}>${isFavorite?'★':'☆'}</button>`;
       return `<article class="admin-item"><img class="admin-thumb" src="${safeThumb}" alt="" loading="lazy"><div><strong title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</strong><small>${escapeHtml(date)} · ${Number(item.rating||0).toFixed(1)} / 5</small></div><div class="item-buttons">${favoriteButton}${refreshButton}<button type="button" class="button ghost" data-edit="${index}">edit</button><button type="button" class="button danger" data-delete="${index}">delete</button></div></article>`;
     }).join('');
     list.onclick=event=>{
