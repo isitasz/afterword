@@ -240,6 +240,19 @@ func (a *App) fetchCover(raw string) ([]byte, string) {
 
 type gameMetadata struct{ Poster, Link, Detail string }
 
+type igdbGameResult struct {
+	Name             string `json:"name"`
+	Slug             string `json:"slug"`
+	URL              string `json:"url"`
+	FirstReleaseDate int64  `json:"first_release_date"`
+	Cover            *struct {
+		URL string `json:"url"`
+	} `json:"cover"`
+	Genres []struct {
+		Name string `json:"name"`
+	} `json:"genres"`
+}
+
 func (a *App) igdbAppToken(ctx context.Context) (string, error) {
 	a.igdbTokenMu.Lock()
 	defer a.igdbTokenMu.Unlock()
@@ -284,6 +297,30 @@ func (a *App) igdbAppToken(ctx context.Context) (string, error) {
 	return a.igdbToken, nil
 }
 
+func (a *App) queryIGDBGames(ctx context.Context, clientID, token, query string) []igdbGameResult {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.igdb.com/v4/games", strings.NewReader(query))
+	if err != nil {
+		return nil
+	}
+	request.Header.Set("Client-ID", clientID)
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Content-Type", "text/plain")
+	response, err := a.httpClient.Do(request)
+	if err != nil {
+		return nil
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return nil
+	}
+	var results []igdbGameResult
+	if json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&results) != nil {
+		return nil
+	}
+	return results
+}
+
 func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (gameMetadata, bool) {
 	var yearInTitle string
 	title, yearInTitle = parseYear(title)
@@ -295,40 +332,38 @@ func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (game
 		return gameMetadata{}, false
 	}
 	searchTerm := strings.ReplaceAll(strings.ReplaceAll(title, `\`, `\\`), `"`, `\"`)
-	query := fmt.Sprintf(`search "%s"; fields name,slug,url,first_release_date,cover.url,genres.name; limit 50;`, searchTerm)
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.igdb.com/v4/games", strings.NewReader(query))
-	if err != nil {
-		return gameMetadata{}, false
-	}
 	clientID, err := a.externalKey(ctx, "IgdbClientId")
 	if err != nil || clientID == "" {
 		return gameMetadata{}, false
 	}
-	request.Header.Set("Client-ID", clientID)
-	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("Content-Type", "text/plain")
-	response, err := a.httpClient.Do(request)
-	if err != nil {
-		return gameMetadata{}, false
+	const fields = "fields name,slug,url,first_release_date,cover.url,genres.name;"
+	queries := make([]string, 0, 2)
+	if requestedYear != "" {
+		if year, parseErr := strconv.Atoi(requestedYear); parseErr == nil && year >= 1 && year <= 9999 {
+			start := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC).Unix()
+			end := time.Date(year+1, time.January, 1, 0, 0, 0, 0, time.UTC).Unix()
+			queries = append(queries, fmt.Sprintf(`%s where name ~ *"%s"* & first_release_date >= %d & first_release_date < %d; limit 50;`, fields, searchTerm, start, end))
+		}
+	} else {
+		queries = append(queries, fmt.Sprintf(`%s where name ~ *"%s"*; limit 50;`, fields, searchTerm))
 	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return gameMetadata{}, false
+	queries = append(queries, fmt.Sprintf(`search "%s"; %s limit 50;`, searchTerm, fields))
+
+	var results []igdbGameResult
+	seenResults := make(map[string]bool)
+	for _, query := range queries {
+		for _, result := range a.queryIGDBGames(ctx, clientID, token, query) {
+			key := result.Slug
+			if key == "" {
+				key = normalizeText(result.Name) + ":" + strconv.FormatInt(result.FirstReleaseDate, 10)
+			}
+			if !seenResults[key] {
+				seenResults[key] = true
+				results = append(results, result)
+			}
+		}
 	}
-	var results []struct {
-		Name             string `json:"name"`
-		Slug             string `json:"slug"`
-		URL              string `json:"url"`
-		FirstReleaseDate int64  `json:"first_release_date"`
-		Cover            *struct {
-			URL string `json:"url"`
-		} `json:"cover"`
-		Genres []struct {
-			Name string `json:"name"`
-		} `json:"genres"`
-	}
-	if json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&results) != nil || len(results) == 0 {
+	if len(results) == 0 {
 		return gameMetadata{}, false
 	}
 	normalizedTitle := normalizeText(title)
@@ -343,10 +378,8 @@ func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (game
 			bestIndex, bestScore = index, 1
 			break
 		}
-		if requestedYear == "" {
-			if score := titleScore(title, result.Name); score > bestScore {
-				bestIndex, bestScore = index, score
-			}
+		if score := titleScore(title, result.Name); score > bestScore {
+			bestIndex, bestScore = index, score
 		}
 	}
 	if bestIndex < 0 || bestScore < .75 {
