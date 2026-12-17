@@ -99,6 +99,7 @@ async function addTrackingItem(event){
   try{
     await api(`/api/tracking/${category}`,{method:'POST',body:JSON.stringify({title})});
     form.reset();
+    form.elements.category.value=category;
     message('tracking-add-message','Added to waitlist.','success');
     await refreshTrackingAdminList();
   }catch(error){message('tracking-add-message',error.message,'error');}
