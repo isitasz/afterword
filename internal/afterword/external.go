@@ -285,6 +285,11 @@ func (a *App) igdbAppToken(ctx context.Context) (string, error) {
 }
 
 func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (gameMetadata, bool) {
+	var yearInTitle string
+	title, yearInTitle = parseYear(title)
+	if requestedYear == "" {
+		requestedYear = yearInTitle
+	}
 	token, err := a.igdbAppToken(ctx)
 	if err != nil {
 		return gameMetadata{}, false
@@ -328,22 +333,20 @@ func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (game
 	}
 	bestIndex, bestScore := -1, 0.0
 	matchingYearExists := false
-	anyReleaseYearExists := false
 	if requestedYear != "" {
 		for _, result := range results {
 			if result.FirstReleaseDate > 0 {
-				anyReleaseYearExists = true
 				if time.Unix(result.FirstReleaseDate, 0).UTC().Format("2006") == requestedYear {
 					matchingYearExists = true
 				}
 			}
 		}
 	}
-	if requestedYear != "" && anyReleaseYearExists && !matchingYearExists {
+	if requestedYear != "" && !matchingYearExists {
 		return gameMetadata{}, false
 	}
 	for index, result := range results {
-		if matchingYearExists && (result.FirstReleaseDate == 0 || time.Unix(result.FirstReleaseDate, 0).UTC().Format("2006") != requestedYear) {
+		if requestedYear != "" && (result.FirstReleaseDate == 0 || time.Unix(result.FirstReleaseDate, 0).UTC().Format("2006") != requestedYear) {
 			continue
 		}
 		if score := titleScore(title, result.Name); score > bestScore {
@@ -633,7 +636,7 @@ func normalizeText(value string) string {
 			continue
 		}
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			if !space && b.Len() > 0 {
+			if space && b.Len() > 0 {
 				b.WriteByte(' ')
 			}
 			b.WriteRune(r)

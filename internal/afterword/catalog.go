@@ -245,6 +245,14 @@ func (a *App) createGame(w http.ResponseWriter, r *http.Request) {
 	if !validTitleRating(w, x.Title, x.Rating) {
 		return
 	}
+	x.Title, yearInTitle := parseYear(x.Title)
+	if x.ReleaseYear == "" {
+		x.ReleaseYear = yearInTitle
+	}
+	if x.Title == "" {
+		writeError(w, http.StatusBadRequest, "Enter a game title.")
+		return
+	}
 	metadata, ok := a.searchIGDB(r.Context(), x.Title, x.ReleaseYear)
 	if !ok {
 		writeError(w, 404, "No matching game metadata was found.")
