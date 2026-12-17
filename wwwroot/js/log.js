@@ -56,7 +56,13 @@ function renderFavorites(kind, entries) {
     target.innerHTML = Array.from({length:4}, () => '<div class="favorite-card empty-favorite">♡</div>').join('');
     return;
   }
-  const favorites = entries.filter(item => item.favorite).slice(0, 4);
+  const seen = new Set();
+  const favorites = entries.filter(item => {
+    const key = String(item.id || item.title || '').toLowerCase();
+    if (!item.favorite || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 4);
   target.innerHTML = Array.from({length:4}, (_, index) => {
     const item = favorites[index];
     if (!item) return '<div class="favorite-card empty-favorite">♡</div>';

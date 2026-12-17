@@ -193,8 +193,8 @@ async function loadMediaList(section){
   const type=mediaTypes[section], list=document.getElementById('item-list');
   try{
     const items=await api(type.route);
-    const favoriteCount=items.filter(item=>item.favorite).length;
-    const favoritesNote=`<p class="settings-note">${favoriteCount}/4 favorites selected. Choose up to four reviews for this page.</p>`;
+    const favoriteCount=new Set(items.filter(item=>item.favorite).map(item=>String(item.id||item.title||'').toLowerCase())).size;
+    const favoritesNote=`<p class="settings-note">${favoriteCount}/4 favorites selected. Choose up to four titles; repeat entries share one favorite.</p>`;
     if(!items.length){list.innerHTML=`${favoritesNote}<p class="settings-note">No items yet.</p>`;return;}
     list.innerHTML=favoritesNote+items.map((item,index)=>{
       const thumb=item.cover||item.poster||'';
