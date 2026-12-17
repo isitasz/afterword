@@ -69,5 +69,7 @@
 .item-buttons .favorite-toggle{min-width:31px;padding:5px 7px;color:#9f87ad;font-size:15px;line-height:1}
 .item-buttons .favorite-toggle.active{border-color:var(--purple-2);color:#e0b5ff}
 .item-buttons .favorite-toggle:disabled{opacity:.4;cursor:not-allowed}
-.favorites-grid>.favorite-card:nth-child(5){grid-column:1/-1;justify-self:center;width:calc(50% - 4px)}
-@media(max-width:850px){.favorites-grid>.favorite-card:nth-child(5){grid-column:2/4;width:auto}}
+.favorites-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+.favorites-grid>.favorite-card{grid-column:span 2}
+.favorites-grid>.favorite-card:nth-child(4){grid-column:2/span 2}
+.favorites-grid>.favorite-card:nth-child(5){grid-column:4/span 2}
