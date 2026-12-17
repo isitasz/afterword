@@ -8,6 +8,8 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;'
 let tracked = [];
 let activeTab = 'waitlist';
 let randomItem = null;
+const expandedWaitlists = new Set();
+const visibleWaitlistItems = 4;
 
 function showMessage(text='', kind='') {
   const node = document.getElementById('tracking-message');
@@ -47,12 +49,17 @@ function trackedCard(category, entry) {
 }
 function renderColumn(category) {
   const items = tracked.filter(item => item.category === category.key && item.status === activeTab);
-  const cards = items.length ? items.map(item => trackedCard(category, item)).join('') : '<p class="tracking-empty">Nothing here yet.</p>';
+  const collapsed = activeTab === 'waitlist' && items.length > visibleWaitlistItems && !expandedWaitlists.has(category.key);
+  const visibleItems = collapsed ? items.slice(0, visibleWaitlistItems) : items;
+  const cards = items.length ? visibleItems.map(item => trackedCard(category, item)).join('') : '<p class="tracking-empty">Nothing here yet.</p>';
+  const expandButton = activeTab === 'waitlist' && items.length > visibleWaitlistItems
+    ? `<button class="tracking-expand" type="button" data-toggle-waitlist="${category.key}" aria-expanded="${!collapsed}">${collapsed ? `show ${items.length - visibleWaitlistItems} more` : 'show less'}</button>`
+    : '';
   const picker = activeTab === 'waitlist'
     ? `<button class="button primary tracking-random" type="button" data-random="${category.key}">pick random ${category.label}</button>
       ${randomItem?.category === category.key ? `<div class="random-result"><strong>Your pick</strong>${trackedCard(category, randomItem)}</div>` : ''}`
     : '';
-  return `<section class="tracking-column"><header><h2>${category.label}</h2><span>${items.length}</span></header>${picker}<div class="tracking-list">${cards}</div></section>`;
+  return `<section class="tracking-column"><header><h2>${category.label}</h2><span>${items.length}</span></header>${picker}<div class="tracking-list">${cards}</div>${expandButton}</section>`;
 }
 function render() {
   document.querySelectorAll('.tracking-tabs button').forEach(button => button.classList.toggle('active', button.dataset.tab === activeTab));
@@ -96,6 +103,14 @@ document.querySelector('.tracking-tabs').addEventListener('click', event => {
 });
 
 document.getElementById('tracking-columns').addEventListener('click', async event => {
+  const expandButton = event.target.closest('[data-toggle-waitlist]');
+  if (expandButton) {
+    const category = expandButton.dataset.toggleWaitlist;
+    if (expandedWaitlists.has(category)) expandedWaitlists.delete(category);
+    else expandedWaitlists.add(category);
+    render();
+    return;
+  }
   const button = event.target.closest('[data-random]');
   if (!button) return;
   const options = tracked.filter(item => item.category === button.dataset.random && item.status === 'waitlist');

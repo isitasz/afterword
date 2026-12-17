@@ -1,51 +1,59 @@
 package afterword
 
 type Book struct {
-	ID       string   `json:"id"`
-	Title    string   `json:"title"`
-	Author   string   `json:"author"`
-	Year     string   `json:"year"`
-	Rating   float64  `json:"rating"`
-	DateRead string   `json:"dateRead"`
-	Physical bool     `json:"physical"`
-	Tags     []string `json:"tags"`
-	Review   string   `json:"review"`
-	Cover    string   `json:"cover"`
+	ID                  string   `json:"id"`
+	Title               string   `json:"title"`
+	Author              string   `json:"author"`
+	Year                string   `json:"year"`
+	Rating              float64  `json:"rating"`
+	DateRead            string   `json:"dateRead"`
+	Physical            bool     `json:"physical"`
+	Tags                []string `json:"tags"`
+	Review              string   `json:"review"`
+	Cover               string   `json:"cover"`
+	Favorite            bool     `json:"favorite"`
+	FavoritesConfigured bool     `json:"favoritesConfigured"`
 }
 
 type Game struct {
-	ID         string  `json:"id"`
-	Title      string  `json:"title"`
-	Link       string  `json:"link"`
-	Hours      string  `json:"hours"`
-	Rating     float64 `json:"rating"`
-	DatePlayed string  `json:"datePlayed"`
-	Owned      bool    `json:"owned"`
-	Review     string  `json:"review"`
-	Poster     string  `json:"poster"`
+	ID                  string  `json:"id"`
+	Title               string  `json:"title"`
+	Link                string  `json:"link"`
+	Hours               string  `json:"hours"`
+	Rating              float64 `json:"rating"`
+	DatePlayed          string  `json:"datePlayed"`
+	Owned               bool    `json:"owned"`
+	Review              string  `json:"review"`
+	Poster              string  `json:"poster"`
+	Favorite            bool    `json:"favorite"`
+	FavoritesConfigured bool    `json:"favoritesConfigured"`
 }
 
 type Movie struct {
-	ID          string  `json:"id"`
-	Title       string  `json:"title"`
-	Year        string  `json:"year"`
-	Rating      float64 `json:"rating"`
-	DateWatched string  `json:"dateWatched"`
-	Cinema      bool    `json:"cinema"`
-	Review      string  `json:"review"`
-	Poster      string  `json:"poster"`
+	ID                  string  `json:"id"`
+	Title               string  `json:"title"`
+	Year                string  `json:"year"`
+	Rating              float64 `json:"rating"`
+	DateWatched         string  `json:"dateWatched"`
+	Cinema              bool    `json:"cinema"`
+	Review              string  `json:"review"`
+	Poster              string  `json:"poster"`
+	Favorite            bool    `json:"favorite"`
+	FavoritesConfigured bool    `json:"favoritesConfigured"`
 }
 
 type Anime struct {
-	ID          string  `json:"id"`
-	Title       string  `json:"title"`
-	Episodes    string  `json:"episodes"`
-	Rating      float64 `json:"rating"`
-	DateWatched string  `json:"dateWatched"`
-	AnimeType   string  `json:"animeType"`
-	Manga       bool    `json:"manga"`
-	Review      string  `json:"review"`
-	Poster      string  `json:"poster"`
+	ID                  string  `json:"id"`
+	Title               string  `json:"title"`
+	Episodes            string  `json:"episodes"`
+	Rating              float64 `json:"rating"`
+	DateWatched         string  `json:"dateWatched"`
+	AnimeType           string  `json:"animeType"`
+	Manga               bool    `json:"manga"`
+	Review              string  `json:"review"`
+	Poster              string  `json:"poster"`
+	Favorite            bool    `json:"favorite"`
+	FavoritesConfigured bool    `json:"favoritesConfigured"`
 }
 
 type TrackedMedia struct {

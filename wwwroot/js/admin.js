@@ -193,22 +193,36 @@ async function loadMediaList(section){
   const type=mediaTypes[section], list=document.getElementById('item-list');
   try{
     const items=await api(type.route);
-    if(!items.length){list.innerHTML='<p class="settings-note">No items yet.</p>';return;}
-    list.innerHTML=items.map((item,index)=>{
+    const favoriteCount=items.filter(item=>item.favorite).length;
+    const favoritesNote=`<p class="settings-note">${favoriteCount}/4 favorites selected. Choose up to four reviews for this page.</p>`;
+    if(!items.length){list.innerHTML=`${favoritesNote}<p class="settings-note">No items yet.</p>`;return;}
+    list.innerHTML=favoritesNote+items.map((item,index)=>{
       const thumb=item.cover||item.poster||'';
       const safeThumb=/^(https:\/\/|\/api\/)/i.test(thumb)?escapeHtml(thumb):'';
       const date=item.dateRead||item.datePlayed||item.dateWatched||'No date';
       const refreshButton=section==='books'&&!item.cover?`<button type="button" class="button ghost" data-refresh-cover="${index}">find cover</button>`:'';
-      return `<article class="admin-item"><img class="admin-thumb" src="${safeThumb}" alt="" loading="lazy"><div><strong title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</strong><small>${escapeHtml(date)} · ${Number(item.rating||0).toFixed(1)} / 5</small></div><div class="item-buttons">${refreshButton}<button type="button" class="button ghost" data-edit="${index}">edit</button><button type="button" class="button danger" data-delete="${index}">delete</button></div></article>`;
+      const isFavorite=Boolean(item.favorite);
+      const favoriteButton=`<button type="button" class="button ghost favorite-toggle ${isFavorite?'active':''}" data-favorite="${index}" aria-label="${isFavorite?'Remove from':'Add to'} favorites" aria-pressed="${isFavorite}" title="${isFavorite?'Remove from':'Add to'} favorites" ${!isFavorite&&favoriteCount>=4?'disabled':''}>${isFavorite?'★':'☆'}</button>`;
+      return `<article class="admin-item"><img class="admin-thumb" src="${safeThumb}" alt="" loading="lazy"><div><strong title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</strong><small>${escapeHtml(date)} · ${Number(item.rating||0).toFixed(1)} / 5</small></div><div class="item-buttons">${favoriteButton}${refreshButton}<button type="button" class="button ghost" data-edit="${index}">edit</button><button type="button" class="button danger" data-delete="${index}">delete</button></div></article>`;
     }).join('');
     list.onclick=event=>{
       const edit=event.target.closest('[data-edit]');const remove=event.target.closest('[data-delete]');
       const refresh=event.target.closest('[data-refresh-cover]');
+      const favorite=event.target.closest('[data-favorite]');
       if(edit)beginEdit(section,items[Number(edit.dataset.edit)]);
       if(remove)deleteMedia(section,items[Number(remove.dataset.delete)]);
       if(refresh)refreshBookCover(items[Number(refresh.dataset.refreshCover)]);
+      if(favorite)toggleFavorite(section,items[Number(favorite.dataset.favorite)]);
     };
   }catch(error){list.innerHTML=`<p class="form-message error">${escapeHtml(error.message)}</p>`;}
+}
+async function toggleFavorite(section,item){
+  const favorite=!item.favorite;
+  try{
+    await api(`/api/favorites/${section}/${encodeURIComponent(item.id)}`,{method:'PUT',body:JSON.stringify({favorite})});
+    message('admin-message',favorite?'Added to favorites.':'Removed from favorites.','success');
+    await loadMediaList(section);
+  }catch(error){message('admin-message',error.message,'error');}
 }
 function beginEdit(section,item){
   editing=item;

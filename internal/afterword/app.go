@@ -49,6 +49,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/logout", a.requireAuth(a.logout))
 	mux.HandleFunc("GET /api/admin/settings", a.requireAuth(a.getSettings))
 	mux.HandleFunc("PUT /api/admin/settings", a.requireAuth(a.saveSettings))
+	mux.HandleFunc("PUT /api/favorites/{category}/{id}", a.requireAuth(a.setFavorite))
 	mux.HandleFunc("GET /api/tracking", a.getTracked)
 	mux.HandleFunc("GET /api/tracking/random/{category}", a.randomTracked)
 	mux.HandleFunc("POST /api/tracking/refresh-metadata", a.requireAuth(a.refreshTrackingMetadata))

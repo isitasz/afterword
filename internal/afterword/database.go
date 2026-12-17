@@ -59,6 +59,16 @@ CREATE TABLE IF NOT EXISTS media_tracking (
  CHECK (progress_current IS NULL OR progress_current >= 0),
  CHECK (progress_total IS NULL OR progress_total > 0)
 );
+CREATE TABLE IF NOT EXISTS media_favorites (
+ category TEXT NOT NULL CHECK (category IN ('books','movies','games','animes')),
+ media_id TEXT NOT NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ PRIMARY KEY (category, media_id)
+);
+CREATE TABLE IF NOT EXISTS media_favorite_settings (
+ category TEXT PRIMARY KEY CHECK (category IN ('books','movies','games','animes')),
+ configured_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS title TEXT;
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS image TEXT;
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS detail TEXT;
@@ -67,6 +77,7 @@ INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (2) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (3) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (4) ON CONFLICT DO NOTHING;
+INSERT INTO schema_migrations(version) VALUES (5) ON CONFLICT DO NOTHING;
 `
 
 func normalizeDatabaseURL(raw string) (string, error) {

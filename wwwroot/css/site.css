@@ -63,3 +63,9 @@
 .tracking-admin-progress .button{padding:7px 8px;font-size:9px}
 @media(max-width:850px){.tracking-admin-grid{grid-template-columns:1fr}}
 @media(max-width:560px){.tracking-admin-columns{grid-template-columns:1fr}}
+.tracking-columns{align-items:stretch}
+.tracking-expand{width:100%;margin-top:10px;padding:8px;border:1px solid var(--line);background:transparent;color:var(--purple);cursor:pointer;font:10px var(--mono)}
+.tracking-expand:hover{border-color:var(--purple-2);background:#21162b}
+.item-buttons .favorite-toggle{min-width:31px;padding:5px 7px;color:#9f87ad;font-size:15px;line-height:1}
+.item-buttons .favorite-toggle.active{border-color:var(--purple-2);color:#e0b5ff}
+.item-buttons .favorite-toggle:disabled{opacity:.4;cursor:not-allowed}

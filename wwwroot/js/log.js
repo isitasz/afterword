@@ -22,6 +22,7 @@ const stars = value => {
 };
 function mediaCard(item, kind) {
   const title = esc(item.title || 'Untitled');
+  const cardId = `review-${kind}-${encodeURIComponent(String(item.id || ''))}`;
   let image = kind === 'books' ? item.cover : item.poster;
   image = imageUrl(image);
   let subtitle = '';
@@ -46,10 +47,30 @@ function mediaCard(item, kind) {
   }
   const external = kind === 'games' && /^https?:\/\//i.test(item.link || '') ? `<a class="media-link" href="${esc(item.link)}" target="_blank" rel="noopener">Open on RAWG ↗</a>` : '';
   const cover = image ? `<img src="${image}" alt="Cover for ${title}" loading="lazy">` : '<div class="no-art">No image</div>';
-  return `<article class="media-card"><div class="media-art"><div class="poster-box">${cover}</div>${marker}</div><div class="media-body"><div class="media-date"><span>${dateText(dateOf(item))}</span>${dateExtra ? `<span class="date-extra">${dateExtra}</span>` : ''}</div><div class="media-heading"><h2 class="media-title">${title}</h2>${stars(item.rating)}</div>${subtitle ? `<p class="media-subtitle">${subtitle}</p>` : ''}${info ? `<div class="media-info">${info}${external}</div>` : external ? `<div class="media-info">${external}</div>` : ''}${tags}<div class="review">${esc(item.review || 'No review')}</div></div></article>`;
+  return `<article id="${esc(cardId)}" class="media-card"><div class="media-art"><div class="poster-box">${cover}</div>${marker}</div><div class="media-body"><div class="media-date"><span>${dateText(dateOf(item))}</span>${dateExtra ? `<span class="date-extra">${dateExtra}</span>` : ''}</div><div class="media-heading"><h2 class="media-title">${title}</h2>${stars(item.rating)}</div>${subtitle ? `<p class="media-subtitle">${subtitle}</p>` : ''}${info ? `<div class="media-info">${info}${external}</div>` : external ? `<div class="media-info">${external}</div>` : ''}${tags}<div class="review">${esc(item.review || 'No review')}</div></div></article>`;
+}
+function renderFavorites(kind, entries) {
+  const target = document.querySelector('.favorites-grid');
+  if (!target) return;
+  if (!entries.length) {
+    target.innerHTML = Array.from({length:4}, () => '<div class="favorite-card empty-favorite">♡</div>').join('');
+    return;
+  }
+  if (!entries.some(item => item.favoritesConfigured)) return;
+  const favorites = entries.filter(item => item.favorite).slice(0, 4);
+  target.innerHTML = Array.from({length:4}, (_, index) => {
+    const item = favorites[index];
+    if (!item) return '<div class="favorite-card empty-favorite">♡</div>';
+    const title = esc(item.title || 'Untitled');
+    const image = imageUrl(kind === 'books' ? item.cover : item.poster);
+    const cardId = `review-${kind}-${encodeURIComponent(String(item.id || ''))}`;
+    const art = image ? `<img src="${image}" alt="${title}" loading="lazy">` : '<span class="empty-favorite">♡</span>';
+    return `<a class="favorite-card" href="#${esc(cardId)}" aria-label="Open review for ${title}">${art}</a>`;
+  }).join('');
 }
 function renderCatalog(target, kind, entries) {
   entries.sort((a,b) => dateOf(b).localeCompare(dateOf(a)) || String(a.title).localeCompare(String(b.title)));
+  renderFavorites(kind, entries);
   if (!entries.length) { target.innerHTML = '<div class="empty-state">There are no entries in this catalog yet.</div>'; return; }
   const groups = new Map();
   for (const item of entries) {
@@ -83,7 +104,7 @@ async function loadCatalog() {
   if (!hasSavedCopy) target.innerHTML = '<div class="empty-state">Loading catalog...</div>';
 
   try {
-    const response = await fetch(route);
+    const response = await fetch(route, {cache:'no-store'});
     if (!response.ok) throw new Error(`The server returned ${response.status}.`);
     const entries = await response.json();
     renderCatalog(target, kind, entries);

@@ -15,7 +15,9 @@ import (
 )
 
 func (a *App) getBooks(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT id,title,author,year,rating,date_read,physical,tags,review,cover_data IS NOT NULL FROM books ORDER BY database_id`)
+	rows, err := a.db.Query(r.Context(), `SELECT id,title,author,year,rating,date_read,physical,tags,review,cover_data IS NOT NULL,
+EXISTS(SELECT 1 FROM media_favorites WHERE category='books' AND media_id=books.id),
+EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='books') FROM books ORDER BY database_id`)
 	if err != nil {
 		a.databaseError(w, err)
 		return
@@ -25,7 +27,7 @@ func (a *App) getBooks(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var b Book
 		var hasCover bool
-		if err := rows.Scan(&b.ID, &b.Title, &b.Author, &b.Year, &b.Rating, &b.DateRead, &b.Physical, &b.Tags, &b.Review, &hasCover); err != nil {
+		if err := rows.Scan(&b.ID, &b.Title, &b.Author, &b.Year, &b.Rating, &b.DateRead, &b.Physical, &b.Tags, &b.Review, &hasCover, &b.Favorite, &b.FavoritesConfigured); err != nil {
 			a.databaseError(w, err)
 			return
 		}
@@ -60,7 +62,9 @@ func (a *App) getBook(w http.ResponseWriter, r *http.Request) {
 func (a *App) findBook(ctx context.Context, id string) (Book, error) {
 	var b Book
 	var hasCover bool
-	err := a.db.QueryRow(ctx, `SELECT id,title,author,year,rating,date_read,physical,tags,review,cover_data IS NOT NULL FROM books WHERE id=$1 ORDER BY database_id LIMIT 1`, id).Scan(&b.ID, &b.Title, &b.Author, &b.Year, &b.Rating, &b.DateRead, &b.Physical, &b.Tags, &b.Review, &hasCover)
+	err := a.db.QueryRow(ctx, `SELECT id,title,author,year,rating,date_read,physical,tags,review,cover_data IS NOT NULL,
+EXISTS(SELECT 1 FROM media_favorites WHERE category='books' AND media_id=books.id),
+EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='books') FROM books WHERE id=$1 ORDER BY database_id LIMIT 1`, id).Scan(&b.ID, &b.Title, &b.Author, &b.Year, &b.Rating, &b.DateRead, &b.Physical, &b.Tags, &b.Review, &hasCover, &b.Favorite, &b.FavoritesConfigured)
 	if b.Tags == nil {
 		b.Tags = []string{}
 	}
@@ -175,7 +179,9 @@ func (a *App) refreshBookCover(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) getGames(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT id,title,link,hours,rating,date_played,owned,review,poster FROM games ORDER BY database_id`)
+	rows, err := a.db.Query(r.Context(), `SELECT id,title,link,hours,rating,date_played,owned,review,poster,
+EXISTS(SELECT 1 FROM media_favorites WHERE category='games' AND media_id=games.id),
+EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='games') FROM games ORDER BY database_id`)
 	if err != nil {
 		a.databaseError(w, err)
 		return
@@ -184,7 +190,7 @@ func (a *App) getGames(w http.ResponseWriter, r *http.Request) {
 	items := make([]Game, 0)
 	for rows.Next() {
 		var x Game
-		if err := rows.Scan(&x.ID, &x.Title, &x.Link, &x.Hours, &x.Rating, &x.DatePlayed, &x.Owned, &x.Review, &x.Poster); err != nil {
+		if err := rows.Scan(&x.ID, &x.Title, &x.Link, &x.Hours, &x.Rating, &x.DatePlayed, &x.Owned, &x.Review, &x.Poster, &x.Favorite, &x.FavoritesConfigured); err != nil {
 			a.databaseError(w, err)
 			return
 		}
@@ -198,7 +204,9 @@ func (a *App) getGames(w http.ResponseWriter, r *http.Request) {
 }
 func (a *App) getGame(w http.ResponseWriter, r *http.Request) {
 	var x Game
-	err := a.db.QueryRow(r.Context(), `SELECT id,title,link,hours,rating,date_played,owned,review,poster FROM games WHERE id=$1 ORDER BY database_id LIMIT 1`, r.PathValue("id")).Scan(&x.ID, &x.Title, &x.Link, &x.Hours, &x.Rating, &x.DatePlayed, &x.Owned, &x.Review, &x.Poster)
+	err := a.db.QueryRow(r.Context(), `SELECT id,title,link,hours,rating,date_played,owned,review,poster,
+EXISTS(SELECT 1 FROM media_favorites WHERE category='games' AND media_id=games.id),
+EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='games') FROM games WHERE id=$1 ORDER BY database_id LIMIT 1`, r.PathValue("id")).Scan(&x.ID, &x.Title, &x.Link, &x.Hours, &x.Rating, &x.DatePlayed, &x.Owned, &x.Review, &x.Poster, &x.Favorite, &x.FavoritesConfigured)
 	if err != nil {
 		a.notFoundOrDatabase(w, err, "Game not found.")
 		return
@@ -253,7 +261,9 @@ func (a *App) updateGame(w http.ResponseWriter, r *http.Request) {
 func (a *App) deleteGame(w http.ResponseWriter, r *http.Request) { a.deleteCatalog(w, r, "games") }
 
 func (a *App) getMovies(w http.ResponseWriter, r *http.Request) {
-	rows, e := a.db.Query(r.Context(), `SELECT id,title,year,rating,date_watched,cinema,review,poster FROM movies ORDER BY database_id`)
+	rows, e := a.db.Query(r.Context(), `SELECT id,title,year,rating,date_watched,cinema,review,poster,
+EXISTS(SELECT 1 FROM media_favorites WHERE category='movies' AND media_id=movies.id),
+EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='movies') FROM movies ORDER BY database_id`)
 	if e != nil {
 		a.databaseError(w, e)
 		return
@@ -262,7 +272,7 @@ func (a *App) getMovies(w http.ResponseWriter, r *http.Request) {
 	items := make([]Movie, 0)
 	for rows.Next() {
 		var x Movie
-		if e := rows.Scan(&x.ID, &x.Title, &x.Year, &x.Rating, &x.DateWatched, &x.Cinema, &x.Review, &x.Poster); e != nil {
+		if e := rows.Scan(&x.ID, &x.Title, &x.Year, &x.Rating, &x.DateWatched, &x.Cinema, &x.Review, &x.Poster, &x.Favorite, &x.FavoritesConfigured); e != nil {
 			a.databaseError(w, e)
 			return
 		}
@@ -276,7 +286,9 @@ func (a *App) getMovies(w http.ResponseWriter, r *http.Request) {
 }
 func (a *App) getMovie(w http.ResponseWriter, r *http.Request) {
 	var x Movie
-	e := a.db.QueryRow(r.Context(), `SELECT id,title,year,rating,date_watched,cinema,review,poster FROM movies WHERE id=$1 ORDER BY database_id LIMIT 1`, r.PathValue("id")).Scan(&x.ID, &x.Title, &x.Year, &x.Rating, &x.DateWatched, &x.Cinema, &x.Review, &x.Poster)
+	e := a.db.QueryRow(r.Context(), `SELECT id,title,year,rating,date_watched,cinema,review,poster,
+EXISTS(SELECT 1 FROM media_favorites WHERE category='movies' AND media_id=movies.id),
+EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='movies') FROM movies WHERE id=$1 ORDER BY database_id LIMIT 1`, r.PathValue("id")).Scan(&x.ID, &x.Title, &x.Year, &x.Rating, &x.DateWatched, &x.Cinema, &x.Review, &x.Poster, &x.Favorite, &x.FavoritesConfigured)
 	if e != nil {
 		a.notFoundOrDatabase(w, e, "Movie not found.")
 		return
@@ -332,7 +344,9 @@ func (a *App) updateMovie(w http.ResponseWriter, r *http.Request) {
 func (a *App) deleteMovie(w http.ResponseWriter, r *http.Request) { a.deleteCatalog(w, r, "movies") }
 
 func (a *App) getAnimes(w http.ResponseWriter, r *http.Request) {
-	rows, e := a.db.Query(r.Context(), `SELECT id,title,episodes,rating,date_watched,anime_type,manga,review,poster FROM animes ORDER BY database_id`)
+	rows, e := a.db.Query(r.Context(), `SELECT id,title,episodes,rating,date_watched,anime_type,manga,review,poster,
+EXISTS(SELECT 1 FROM media_favorites WHERE category='animes' AND media_id=animes.id),
+EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='animes') FROM animes ORDER BY database_id`)
 	if e != nil {
 		a.databaseError(w, e)
 		return
@@ -341,7 +355,7 @@ func (a *App) getAnimes(w http.ResponseWriter, r *http.Request) {
 	items := make([]Anime, 0)
 	for rows.Next() {
 		var x Anime
-		if e := rows.Scan(&x.ID, &x.Title, &x.Episodes, &x.Rating, &x.DateWatched, &x.AnimeType, &x.Manga, &x.Review, &x.Poster); e != nil {
+		if e := rows.Scan(&x.ID, &x.Title, &x.Episodes, &x.Rating, &x.DateWatched, &x.AnimeType, &x.Manga, &x.Review, &x.Poster, &x.Favorite, &x.FavoritesConfigured); e != nil {
 			a.databaseError(w, e)
 			return
 		}
@@ -355,7 +369,9 @@ func (a *App) getAnimes(w http.ResponseWriter, r *http.Request) {
 }
 func (a *App) getAnime(w http.ResponseWriter, r *http.Request) {
 	var x Anime
-	e := a.db.QueryRow(r.Context(), `SELECT id,title,episodes,rating,date_watched,anime_type,manga,review,poster FROM animes WHERE id=$1 ORDER BY database_id LIMIT 1`, r.PathValue("id")).Scan(&x.ID, &x.Title, &x.Episodes, &x.Rating, &x.DateWatched, &x.AnimeType, &x.Manga, &x.Review, &x.Poster)
+	e := a.db.QueryRow(r.Context(), `SELECT id,title,episodes,rating,date_watched,anime_type,manga,review,poster,
+EXISTS(SELECT 1 FROM media_favorites WHERE category='animes' AND media_id=animes.id),
+EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='animes') FROM animes WHERE id=$1 ORDER BY database_id LIMIT 1`, r.PathValue("id")).Scan(&x.ID, &x.Title, &x.Episodes, &x.Rating, &x.DateWatched, &x.AnimeType, &x.Manga, &x.Review, &x.Poster, &x.Favorite, &x.FavoritesConfigured)
 	if e != nil {
 		a.notFoundOrDatabase(w, e, "Anime not found.")
 		return
@@ -414,13 +430,31 @@ func (a *App) deleteCatalog(w http.ResponseWriter, r *http.Request, table string
 		writeError(w, 400, "Unknown category.")
 		return
 	}
-	c, e := a.db.Exec(r.Context(), "DELETE FROM "+table+" WHERE id=$1", r.PathValue("id"))
+	tx, e := a.db.Begin(r.Context())
+	if e != nil {
+		a.databaseError(w, e)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	if _, e := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtext($1))`, table); e != nil {
+		a.databaseError(w, e)
+		return
+	}
+	c, e := tx.Exec(r.Context(), "DELETE FROM "+table+" WHERE id=$1", r.PathValue("id"))
 	if e != nil {
 		a.databaseError(w, e)
 		return
 	}
 	if c.RowsAffected() == 0 {
 		writeError(w, 404, "Media item not found.")
+		return
+	}
+	if _, e := tx.Exec(r.Context(), `DELETE FROM media_favorites WHERE category=$1 AND media_id=$2`, table, r.PathValue("id")); e != nil {
+		a.databaseError(w, e)
+		return
+	}
+	if e := tx.Commit(r.Context()); e != nil {
+		a.databaseError(w, e)
 		return
 	}
 	a.publishSnapshot()
