@@ -321,6 +321,28 @@ func (a *App) queryIGDBGames(ctx context.Context, clientID, token, query string)
 	return results
 }
 
+func bestIGDBGame(results []igdbGameResult, title, requestedYear string) (igdbGameResult, bool) {
+	normalizedTitle := normalizeText(title)
+	bestIndex, bestScore := -1, 0.0
+	for index, result := range results {
+		if requestedYear != "" {
+			if result.FirstReleaseDate == 0 || time.Unix(result.FirstReleaseDate, 0).UTC().Format("2006") != requestedYear {
+				continue
+			}
+		}
+		if normalizeText(result.Name) == normalizedTitle {
+			return result, true
+		}
+		if score := titleScore(title, result.Name); score > bestScore {
+			bestIndex, bestScore = index, score
+		}
+	}
+	if bestIndex < 0 || bestScore < .75 {
+		return igdbGameResult{}, false
+	}
+	return results[bestIndex], true
+}
+
 func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (gameMetadata, bool) {
 	var yearInTitle string
 	title, yearInTitle = parseYear(title)
@@ -349,43 +371,18 @@ func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (game
 	}
 	queries = append(queries, fmt.Sprintf(`search "%s"; %s limit 50;`, searchTerm, fields))
 
-	var results []igdbGameResult
-	seenResults := make(map[string]bool)
+	var item igdbGameResult
+	found := false
 	for _, query := range queries {
-		for _, result := range a.queryIGDBGames(ctx, clientID, token, query) {
-			key := result.Slug
-			if key == "" {
-				key = normalizeText(result.Name) + ":" + strconv.FormatInt(result.FirstReleaseDate, 10)
-			}
-			if !seenResults[key] {
-				seenResults[key] = true
-				results = append(results, result)
-			}
-		}
-	}
-	if len(results) == 0 {
-		return gameMetadata{}, false
-	}
-	normalizedTitle := normalizeText(title)
-	bestIndex, bestScore := -1, 0.0
-	for index, result := range results {
-		if requestedYear != "" {
-			if result.FirstReleaseDate == 0 || time.Unix(result.FirstReleaseDate, 0).UTC().Format("2006") != requestedYear {
-				continue
-			}
-		}
-		if normalizeText(result.Name) == normalizedTitle {
-			bestIndex, bestScore = index, 1
+		if match, ok := bestIGDBGame(a.queryIGDBGames(ctx, clientID, token, query), title, requestedYear); ok {
+			item = match
+			found = true
 			break
 		}
-		if score := titleScore(title, result.Name); score > bestScore {
-			bestIndex, bestScore = index, score
-		}
 	}
-	if bestIndex < 0 || bestScore < .75 {
+	if !found {
 		return gameMetadata{}, false
 	}
-	item := results[bestIndex]
 	poster := ""
 	if item.Cover != nil {
 		poster = item.Cover.URL
@@ -398,7 +395,7 @@ func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (game
 	if link == "" && item.Slug != "" {
 		link = "https://www.igdb.com/games/" + item.Slug
 	}
-	details := make([]string, 0, 2)
+	details := make([]string, 0, 1)
 	if len(item.Genres) > 0 {
 		genres := make([]string, 0, min(3, len(item.Genres)))
 		for _, genre := range item.Genres[:min(3, len(item.Genres))] {
@@ -406,12 +403,26 @@ func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (game
 		}
 		details = append(details, strings.Join(genres, ", "))
 	}
-	price := a.searchSteamPrice(ctx, title)
+	return gameMetadata{Poster: poster, Link: link, Detail: strings.Join(details, " · ")}, true
+}
+
+func (a *App) searchIGDBWithPrice(ctx context.Context, title, requestedYear string) (gameMetadata, bool) {
+	priceCtx, cancelPrice := context.WithCancel(ctx)
+	defer cancelPrice()
+	priceResult := make(chan string, 1)
+	go func() {
+		priceResult <- a.searchSteamPrice(priceCtx, title)
+	}()
+	metadata, ok := a.searchIGDB(ctx, title, requestedYear)
+	if !ok {
+		return gameMetadata{}, false
+	}
+	price := <-priceResult
 	if price == "" {
 		price = "unavailable"
 	}
-	details = append(details, price)
-	return gameMetadata{Poster: poster, Link: link, Detail: strings.Join(details, " · ")}, true
+	metadata.Detail = joinTrackingDetails(metadata.Detail, price)
+	return metadata, true
 }
 
 func (a *App) searchSteamPrice(ctx context.Context, title string) string {
