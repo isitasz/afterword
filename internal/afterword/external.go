@@ -295,7 +295,7 @@ func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (game
 		return gameMetadata{}, false
 	}
 	searchTerm := strings.ReplaceAll(strings.ReplaceAll(title, `\`, `\\`), `"`, `\"`)
-	query := fmt.Sprintf(`search "%s"; fields name,slug,url,first_release_date,cover.url,genres.name; limit 10;`, searchTerm)
+	query := fmt.Sprintf(`search "%s"; fields name,slug,url,first_release_date,cover.url,genres.name; limit 50;`, searchTerm)
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.igdb.com/v4/games", strings.NewReader(query))
 	if err != nil {
 		return gameMetadata{}, false
@@ -331,29 +331,25 @@ func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (game
 	if json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&results) != nil || len(results) == 0 {
 		return gameMetadata{}, false
 	}
+	normalizedTitle := normalizeText(title)
 	bestIndex, bestScore := -1, 0.0
-	matchingYearExists := false
-	if requestedYear != "" {
-		for _, result := range results {
-			if result.FirstReleaseDate > 0 {
-				if time.Unix(result.FirstReleaseDate, 0).UTC().Format("2006") == requestedYear {
-					matchingYearExists = true
-				}
+	for index, result := range results {
+		if requestedYear != "" {
+			if result.FirstReleaseDate == 0 || time.Unix(result.FirstReleaseDate, 0).UTC().Format("2006") != requestedYear {
+				continue
+			}
+		}
+		if normalizeText(result.Name) == normalizedTitle {
+			bestIndex, bestScore = index, 1
+			break
+		}
+		if requestedYear == "" {
+			if score := titleScore(title, result.Name); score > bestScore {
+				bestIndex, bestScore = index, score
 			}
 		}
 	}
-	if requestedYear != "" && !matchingYearExists {
-		return gameMetadata{}, false
-	}
-	for index, result := range results {
-		if requestedYear != "" && (result.FirstReleaseDate == 0 || time.Unix(result.FirstReleaseDate, 0).UTC().Format("2006") != requestedYear) {
-			continue
-		}
-		if score := titleScore(title, result.Name); score > bestScore {
-			bestIndex, bestScore = index, score
-		}
-	}
-	if bestIndex < 0 || bestScore < .45 {
+	if bestIndex < 0 || bestScore < .75 {
 		return gameMetadata{}, false
 	}
 	item := results[bestIndex]
