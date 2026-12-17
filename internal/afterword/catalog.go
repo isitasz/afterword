@@ -2,8 +2,10 @@ package afterword
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -562,8 +564,24 @@ func (a *App) publishSnapshot() {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		a.logger.Error("Vercel rejected snapshot deployment", "status", resp.StatusCode)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		a.logger.Error("Vercel rejected snapshot deployment", "status", resp.StatusCode, "response", strings.TrimSpace(string(body)))
 		return
 	}
-	a.logger.Info("Vercel accepted the static snapshot deployment request", "status", resp.StatusCode)
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	var result struct {
+		Job struct {
+			ID    string `json:"id"`
+			State string `json:"state"`
+		} `json:"job"`
+	}
+	if readErr != nil || json.Unmarshal(body, &result) != nil || result.Job.ID == "" {
+		responseHost := ""
+		if resp.Request != nil && resp.Request.URL != nil {
+			responseHost = resp.Request.URL.Host
+		}
+		a.logger.Error("Vercel returned success without a deployment job ID", "status", resp.StatusCode, "responseHost", responseHost, "contentType", resp.Header.Get("Content-Type"))
+		return
+	}
+	a.logger.Info("Vercel accepted the static snapshot deployment request", "status", resp.StatusCode, "deploymentJobID", result.Job.ID, "deploymentJobState", result.Job.State)
 }

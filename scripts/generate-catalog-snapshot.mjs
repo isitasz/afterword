@@ -1,22 +1,22 @@
 import { createHash } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outputDirectory = path.join(projectRoot, 'wwwroot', 'catalog-data');
 const coversDirectory = path.join(outputDirectory, 'covers');
-const apiOriginValue = process.env.AFTERWORD_API_ORIGIN?.trim();
-
-if (!apiOriginValue) {
-  throw new Error('Set AFTERWORD_API_ORIGIN to the public HTTPS URL of the Afterword API.');
+const vercelConfig = JSON.parse(await readFile(path.join(projectRoot, 'vercel.json'), 'utf8'));
+const apiRewrite = vercelConfig.rewrites?.find(rewrite => rewrite.source === '/api/:path*');
+const apiPathSuffix = '/api/:path*';
+if (typeof apiRewrite?.destination !== 'string' || !apiRewrite.destination.endsWith(apiPathSuffix)) {
+  throw new Error('The /api rewrite in vercel.json must point to the Afterword API.');
 }
-
-const apiOrigin = new URL(apiOriginValue);
-if (apiOrigin.protocol !== 'https:' || apiOrigin.username || apiOrigin.password || apiOrigin.search || apiOrigin.hash) {
-  throw new Error('AFTERWORD_API_ORIGIN must be a public HTTPS origin without credentials, query, or fragment.');
+const apiOrigin = new URL(apiRewrite.destination.slice(0, -apiPathSuffix.length));
+if (apiOrigin.protocol !== 'https:' || apiOrigin.username || apiOrigin.password || apiOrigin.pathname !== '/' || apiOrigin.search || apiOrigin.hash) {
+  throw new Error('The /api rewrite in vercel.json must use a public HTTPS API origin.');
 }
-apiOrigin.pathname = apiOrigin.pathname.replace(/\/+$/, '');
+console.log(`Generating snapshots from ${apiOrigin.origin}.`);
 
 const catalogs = ['books', 'games', 'movies', 'animes'];
 
