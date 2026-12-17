@@ -245,7 +245,8 @@ func (a *App) createGame(w http.ResponseWriter, r *http.Request) {
 	if !validTitleRating(w, x.Title, x.Rating) {
 		return
 	}
-	x.Title, yearInTitle := parseYear(x.Title)
+	var yearInTitle string
+	x.Title, yearInTitle = parseYear(x.Title)
 	if x.ReleaseYear == "" {
 		x.ReleaseYear = yearInTitle
 	}
