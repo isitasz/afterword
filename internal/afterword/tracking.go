@@ -128,7 +128,7 @@ func (a *App) refreshedTrackingDetail(ctx context.Context, category, title strin
 		}
 		return joinTrackingDetails(metadata.Author, pages)
 	case "games":
-		if metadata, ok := a.searchIGDB(ctx, title); ok {
+		if metadata, ok := a.searchIGDB(ctx, title, ""); ok {
 			return metadata.Detail
 		}
 	case "movies":
@@ -224,7 +224,7 @@ func (a *App) createTracked(w http.ResponseWriter, r *http.Request) {
 		}
 		detail = joinTrackingDetails(metadata.Author, pageCount)
 	case "games":
-		if metadata, ok := a.searchIGDB(metadataCtx, request.Title); ok {
+		if metadata, ok := a.searchIGDB(metadataCtx, request.Title, ""); ok {
 			image = firstNonempty(image, metadata.Poster)
 			detail = metadata.Detail
 		}

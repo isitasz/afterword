@@ -18,6 +18,7 @@ type Book struct {
 type Game struct {
 	ID                  string  `json:"id"`
 	Title               string  `json:"title"`
+	ReleaseYear         string  `json:"releaseYear"`
 	Link                string  `json:"link"`
 	Hours               string  `json:"hours"`
 	Rating              float64 `json:"rating"`

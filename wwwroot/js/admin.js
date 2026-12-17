@@ -8,6 +8,7 @@ const mediaTypes = {
     {name:'review',label:'Review',type:'textarea'}]},
   games: {label:'🎮 games', singular:'game', route:'/api/games', fields:[
     {name:'title',label:'Title',type:'text',required:true},
+    {name:'releaseYear',label:'Release year (optional)',type:'number',min:1950,max:2100,placeholder:'e.g. 2004'},
     {name:'hours',label:'Hours played',type:'text',placeholder:'e.g. 12.5'},
     {name:'rating',label:'Rating (0 to 5)',type:'number',min:0,max:5,step:.5,required:true},
     {name:'owned',label:'Owned?',type:'checkbox'},

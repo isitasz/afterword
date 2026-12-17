@@ -284,13 +284,13 @@ func (a *App) igdbAppToken(ctx context.Context) (string, error) {
 	return a.igdbToken, nil
 }
 
-func (a *App) searchIGDB(ctx context.Context, title string) (gameMetadata, bool) {
+func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (gameMetadata, bool) {
 	token, err := a.igdbAppToken(ctx)
 	if err != nil {
 		return gameMetadata{}, false
 	}
 	searchTerm := strings.ReplaceAll(strings.ReplaceAll(title, `\`, `\\`), `"`, `\"`)
-	query := fmt.Sprintf(`search "%s"; fields name,slug,url,cover.url,genres.name; limit 10;`, searchTerm)
+	query := fmt.Sprintf(`search "%s"; fields name,slug,url,first_release_date,cover.url,genres.name; limit 10;`, searchTerm)
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.igdb.com/v4/games", strings.NewReader(query))
 	if err != nil {
 		return gameMetadata{}, false
@@ -312,10 +312,11 @@ func (a *App) searchIGDB(ctx context.Context, title string) (gameMetadata, bool)
 		return gameMetadata{}, false
 	}
 	var results []struct {
-		Name  string `json:"name"`
-		Slug  string `json:"slug"`
-		URL   string `json:"url"`
-		Cover *struct {
+		Name             string `json:"name"`
+		Slug             string `json:"slug"`
+		URL              string `json:"url"`
+		FirstReleaseDate int64  `json:"first_release_date"`
+		Cover            *struct {
 			URL string `json:"url"`
 		} `json:"cover"`
 		Genres []struct {
@@ -326,7 +327,25 @@ func (a *App) searchIGDB(ctx context.Context, title string) (gameMetadata, bool)
 		return gameMetadata{}, false
 	}
 	bestIndex, bestScore := -1, 0.0
+	matchingYearExists := false
+	anyReleaseYearExists := false
+	if requestedYear != "" {
+		for _, result := range results {
+			if result.FirstReleaseDate > 0 {
+				anyReleaseYearExists = true
+				if time.Unix(result.FirstReleaseDate, 0).UTC().Format("2006") == requestedYear {
+					matchingYearExists = true
+				}
+			}
+		}
+	}
+	if requestedYear != "" && anyReleaseYearExists && !matchingYearExists {
+		return gameMetadata{}, false
+	}
 	for index, result := range results {
+		if matchingYearExists && (result.FirstReleaseDate == 0 || time.Unix(result.FirstReleaseDate, 0).UTC().Format("2006") != requestedYear) {
+			continue
+		}
 		if score := titleScore(title, result.Name); score > bestScore {
 			bestIndex, bestScore = index, score
 		}

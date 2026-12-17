@@ -179,7 +179,7 @@ func (a *App) refreshBookCover(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) getGames(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT id,title,link,hours,rating,date_played,owned,review,poster,
+	rows, err := a.db.Query(r.Context(), `SELECT id,title,release_year,link,hours,rating,date_played,owned,review,poster,
 EXISTS(SELECT 1 FROM media_favorites WHERE category='games' AND media_id=games.id),
 EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='games') FROM games ORDER BY database_id`)
 	if err != nil {
@@ -190,7 +190,7 @@ EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='games') FROM games 
 	items := make([]Game, 0)
 	for rows.Next() {
 		var x Game
-		if err := rows.Scan(&x.ID, &x.Title, &x.Link, &x.Hours, &x.Rating, &x.DatePlayed, &x.Owned, &x.Review, &x.Poster, &x.Favorite, &x.FavoritesConfigured); err != nil {
+		if err := rows.Scan(&x.ID, &x.Title, &x.ReleaseYear, &x.Link, &x.Hours, &x.Rating, &x.DatePlayed, &x.Owned, &x.Review, &x.Poster, &x.Favorite, &x.FavoritesConfigured); err != nil {
 			a.databaseError(w, err)
 			return
 		}
@@ -204,9 +204,9 @@ EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='games') FROM games 
 }
 func (a *App) getGame(w http.ResponseWriter, r *http.Request) {
 	var x Game
-	err := a.db.QueryRow(r.Context(), `SELECT id,title,link,hours,rating,date_played,owned,review,poster,
+	err := a.db.QueryRow(r.Context(), `SELECT id,title,release_year,link,hours,rating,date_played,owned,review,poster,
 EXISTS(SELECT 1 FROM media_favorites WHERE category='games' AND media_id=games.id),
-EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='games') FROM games WHERE id=$1 ORDER BY database_id LIMIT 1`, r.PathValue("id")).Scan(&x.ID, &x.Title, &x.Link, &x.Hours, &x.Rating, &x.DatePlayed, &x.Owned, &x.Review, &x.Poster, &x.Favorite, &x.FavoritesConfigured)
+EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='games') FROM games WHERE id=$1 ORDER BY database_id LIMIT 1`, r.PathValue("id")).Scan(&x.ID, &x.Title, &x.ReleaseYear, &x.Link, &x.Hours, &x.Rating, &x.DatePlayed, &x.Owned, &x.Review, &x.Poster, &x.Favorite, &x.FavoritesConfigured)
 	if err != nil {
 		a.notFoundOrDatabase(w, err, "Game not found.")
 		return
@@ -220,7 +220,12 @@ func (a *App) refreshGameMetadata(w http.ResponseWriter, r *http.Request) {
 		a.notFoundOrDatabase(w, err, "Game not found.")
 		return
 	}
-	metadata, ok := a.searchIGDB(r.Context(), title)
+	var releaseYear string
+	if err := a.db.QueryRow(r.Context(), `SELECT release_year FROM games WHERE id=$1 ORDER BY database_id LIMIT 1`, id).Scan(&releaseYear); err != nil {
+		a.notFoundOrDatabase(w, err, "Game not found.")
+		return
+	}
+	metadata, ok := a.searchIGDB(r.Context(), title, releaseYear)
 	if !ok {
 		writeError(w, http.StatusNotFound, "No matching game metadata was found in IGDB.")
 		return
@@ -240,7 +245,7 @@ func (a *App) createGame(w http.ResponseWriter, r *http.Request) {
 	if !validTitleRating(w, x.Title, x.Rating) {
 		return
 	}
-	metadata, ok := a.searchIGDB(r.Context(), x.Title)
+	metadata, ok := a.searchIGDB(r.Context(), x.Title, x.ReleaseYear)
 	if !ok {
 		writeError(w, 404, "No matching game metadata was found.")
 		return
@@ -248,7 +253,7 @@ func (a *App) createGame(w http.ResponseWriter, r *http.Request) {
 	x.ID = slug(x.Title)
 	x.Link = metadata.Link
 	x.Poster = metadata.Poster
-	_, err := a.db.Exec(r.Context(), `INSERT INTO games(id,title,link,hours,rating,date_played,owned,review,poster) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, x.ID, x.Title, x.Link, x.Hours, x.Rating, x.DatePlayed, x.Owned, x.Review, x.Poster)
+	_, err := a.db.Exec(r.Context(), `INSERT INTO games(id,title,release_year,link,hours,rating,date_played,owned,review,poster) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, x.ID, x.Title, x.ReleaseYear, x.Link, x.Hours, x.Rating, x.DatePlayed, x.Owned, x.Review, x.Poster)
 	if err != nil {
 		a.databaseError(w, err)
 		return
@@ -265,7 +270,7 @@ func (a *App) updateGame(w http.ResponseWriter, r *http.Request) {
 	if !validTitleRating(w, x.Title, x.Rating) {
 		return
 	}
-	c, e := a.db.Exec(r.Context(), `UPDATE games SET title=$2,link=$3,hours=$4,rating=$5,date_played=$6,owned=$7,review=$8,poster=$9 WHERE id=$1`, r.PathValue("id"), x.Title, x.Link, x.Hours, x.Rating, x.DatePlayed, x.Owned, x.Review, x.Poster)
+	c, e := a.db.Exec(r.Context(), `UPDATE games SET title=$2,release_year=$3,link=$4,hours=$5,rating=$6,date_played=$7,owned=$8,review=$9,poster=$10 WHERE id=$1`, r.PathValue("id"), x.Title, x.ReleaseYear, x.Link, x.Hours, x.Rating, x.DatePlayed, x.Owned, x.Review, x.Poster)
 	if e != nil {
 		a.databaseError(w, e)
 		return
