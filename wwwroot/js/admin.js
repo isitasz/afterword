@@ -27,7 +27,7 @@ const mediaTypes = {
     {name:'dateWatched',label:'Date',type:'date'},
     {name:'review',label:'Review',type:'textarea'}]}
 };
-const labels = {GoogleBooksApiKey:'Google Books API key',TmdbApiKey:'TMDB API key',RawgApiKey:'RAWG API key'};
+const labels = {GoogleBooksApiKey:'Google Books API key',TmdbApiKey:'TMDB API key',IgdbClientId:'IGDB client ID',IgdbClientSecret:'IGDB client secret'};
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const message = (id,text='',kind='') => { const element=document.getElementById(id); if(element){element.textContent=text;element.className=`form-message ${kind}`.trim();} };
 let activeSection='books';
@@ -200,7 +200,7 @@ async function loadMediaList(section){
       const thumb=item.cover||item.poster||'';
       const safeThumb=/^(https:\/\/|\/api\/)/i.test(thumb)?escapeHtml(thumb):'';
       const date=item.dateRead||item.datePlayed||item.dateWatched||'No date';
-      const refreshButton=section==='books'&&!item.cover?`<button type="button" class="button ghost" data-refresh-cover="${index}">find cover</button>`:'';
+      const refreshButton=section==='books'&&!item.cover?`<button type="button" class="button ghost" data-refresh-cover="${index}">find cover</button>`:section==='games'?`<button type="button" class="button ghost" data-refresh-game="${index}">refresh IGDB</button>`:'';
       const isFavorite=Boolean(item.favorite);
       const favoriteButton=`<button type="button" class="button ghost favorite-toggle ${isFavorite?'active':''}" data-favorite="${index}" aria-label="${isFavorite?'Remove from':'Add to'} favorites" aria-pressed="${isFavorite}" title="${isFavorite?'Remove from':'Add to'} favorites" ${!isFavorite&&favoriteCount>=5?'disabled':''}>${isFavorite?'★':'☆'}</button>`;
       return `<article class="admin-item"><img class="admin-thumb" src="${safeThumb}" alt="" loading="lazy"><div><strong title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</strong><small>${escapeHtml(date)} · ${Number(item.rating||0).toFixed(1)} / 5</small></div><div class="item-buttons">${favoriteButton}${refreshButton}<button type="button" class="button ghost" data-edit="${index}">edit</button><button type="button" class="button danger" data-delete="${index}">delete</button></div></article>`;
@@ -208,10 +208,12 @@ async function loadMediaList(section){
     list.onclick=event=>{
       const edit=event.target.closest('[data-edit]');const remove=event.target.closest('[data-delete]');
       const refresh=event.target.closest('[data-refresh-cover]');
+      const refreshGame=event.target.closest('[data-refresh-game]');
       const favorite=event.target.closest('[data-favorite]');
       if(edit)beginEdit(section,items[Number(edit.dataset.edit)]);
       if(remove)deleteMedia(section,items[Number(remove.dataset.delete)]);
       if(refresh)refreshBookCover(items[Number(refresh.dataset.refreshCover)]);
+      if(refreshGame)refreshGameMetadata(items[Number(refreshGame.dataset.refreshGame)]);
       if(favorite)toggleFavorite(section,items[Number(favorite.dataset.favorite)]);
     };
   }catch(error){list.innerHTML=`<p class="form-message error">${escapeHtml(error.message)}</p>`;}
@@ -263,6 +265,14 @@ async function refreshBookCover(item){
     await loadMediaList('books');
   }catch(error){message('admin-message',error.message,'error');}
 }
+async function refreshGameMetadata(item){
+  message('admin-message',`Refreshing IGDB details for “${item.title}”...`);
+  try{
+    await api(`/api/games/${encodeURIComponent(item.id)}/metadata/refresh`,{method:'POST'});
+    message('admin-message','IGDB cover and link updated.','success');
+    await loadMediaList('games');
+  }catch(error){message('admin-message',error.message,'error');}
+}
 async function renderSettings(){
   document.getElementById('admin-content').innerHTML=`<section class="admin-panel"><h2>API keys</h2><p class="settings-note">Keys are sent directly to the server and stored encrypted in Neon. Fields stay empty even when a key is already configured. Leave a field empty to keep its current value.</p><form id="settings-form" class="form-stack">${Object.entries(labels).map(([key,label])=>`<label class="field"><span>${label} <small class="key-state" id="state-${key}"></small></span><input name="${key}" type="password" autocomplete="new-password" placeholder="Paste a new key to replace the current one"></label>`).join('')}<div class="admin-form-actions"><button id="save-settings" class="button primary" type="submit">save keys</button></div><div id="settings-message" class="form-message" role="status"></div></form><p class="settings-note">The server needs the secret environment variable <code>APP_SETTINGS_ENCRYPTION_KEY</code> to encrypt keys in the database. It is separate from your API keys and must never be committed to GitHub.</p></section>`;
   try{
@@ -270,7 +280,7 @@ async function renderSettings(){
     for(const [key,label] of Object.entries(labels))document.getElementById(`state-${key}`).textContent=settings[`${key[0].toLowerCase()}${key.slice(1)}Configured`]? '· configured on server':'· not configured';
   }catch(error){message('settings-message',error.message,'error');}
   document.getElementById('settings-form').addEventListener('submit',async event=>{
-    event.preventDefault();const settingsForm=event.currentTarget;const form=new FormData(settingsForm);const body={googleBooksApiKey:form.get('GoogleBooksApiKey'),tmdbApiKey:form.get('TmdbApiKey'),rawgApiKey:form.get('RawgApiKey')};
+    event.preventDefault();const settingsForm=event.currentTarget;const form=new FormData(settingsForm);const body={googleBooksApiKey:form.get('GoogleBooksApiKey'),tmdbApiKey:form.get('TmdbApiKey'),igdbClientId:form.get('IgdbClientId'),igdbClientSecret:form.get('IgdbClientSecret')};
     const button=document.getElementById('save-settings');button.disabled=true;message('settings-message','Saving encrypted keys...');
     try{const settings=await api('/api/admin/settings',{method:'PUT',body:JSON.stringify(body)});settingsForm.reset();for(const [key] of Object.entries(labels))document.getElementById(`state-${key}`).textContent=settings[`${key[0].toLowerCase()}${key.slice(1)}Configured`]? '· configured on server':'· not configured';message('settings-message','Settings saved.','success');}
     catch(error){message('settings-message',error.message,'error');}

@@ -213,6 +213,25 @@ EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='games') FROM games 
 	}
 	writeJSON(w, 200, x)
 }
+func (a *App) refreshGameMetadata(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var title string
+	if err := a.db.QueryRow(r.Context(), `SELECT title FROM games WHERE id=$1 ORDER BY database_id LIMIT 1`, id).Scan(&title); err != nil {
+		a.notFoundOrDatabase(w, err, "Game not found.")
+		return
+	}
+	metadata, ok := a.searchIGDB(r.Context(), title)
+	if !ok {
+		writeError(w, http.StatusNotFound, "No matching game metadata was found in IGDB.")
+		return
+	}
+	if _, err := a.db.Exec(r.Context(), `UPDATE games SET poster=$2,link=$3 WHERE id=$1`, id, metadata.Poster, metadata.Link); err != nil {
+		a.databaseError(w, err)
+		return
+	}
+	a.publishSnapshot()
+	writeJSON(w, http.StatusOK, map[string]bool{"metadataUpdated": true})
+}
 func (a *App) createGame(w http.ResponseWriter, r *http.Request) {
 	var x Game
 	if !decodeJSON(w, r, &x) {
@@ -221,7 +240,7 @@ func (a *App) createGame(w http.ResponseWriter, r *http.Request) {
 	if !validTitleRating(w, x.Title, x.Rating) {
 		return
 	}
-	metadata, ok := a.searchRawg(r.Context(), x.Title)
+	metadata, ok := a.searchIGDB(r.Context(), x.Title)
 	if !ok {
 		writeError(w, 404, "No matching game metadata was found.")
 		return

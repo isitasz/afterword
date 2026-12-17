@@ -14,17 +14,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type App struct {
-	config     Config
-	db         *pgxpool.Pool
-	logger     *slog.Logger
-	httpClient *http.Client
-	sessionKey []byte
+	config           Config
+	db               *pgxpool.Pool
+	logger           *slog.Logger
+	httpClient       *http.Client
+	sessionKey       []byte
+	igdbTokenMu      sync.Mutex
+	igdbToken        string
+	igdbTokenExpires time.Time
 }
 
 func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
@@ -66,6 +70,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /api/games", a.getGames)
 	mux.HandleFunc("GET /api/games/{id}", a.getGame)
 	mux.HandleFunc("POST /api/games", a.requireAuth(a.createGame))
+	mux.HandleFunc("POST /api/games/{id}/metadata/refresh", a.requireAuth(a.refreshGameMetadata))
 	mux.HandleFunc("PUT /api/games/{id}", a.requireAuth(a.updateGame))
 	mux.HandleFunc("DELETE /api/games/{id}", a.requireAuth(a.deleteGame))
 	mux.HandleFunc("GET /api/movies", a.getMovies)

@@ -240,28 +240,112 @@ func (a *App) fetchCover(raw string) ([]byte, string) {
 
 type gameMetadata struct{ Poster, Link, Detail string }
 
-func (a *App) searchRawg(ctx context.Context, title string) (gameMetadata, bool) {
-	key, err := a.externalKey(ctx, "RawgApiKey")
+func (a *App) igdbAppToken(ctx context.Context) (string, error) {
+	a.igdbTokenMu.Lock()
+	defer a.igdbTokenMu.Unlock()
+	if a.igdbToken != "" && time.Now().Before(a.igdbTokenExpires) {
+		return a.igdbToken, nil
+	}
+	clientID, err := a.externalKey(ctx, "IgdbClientId")
+	if err != nil || strings.TrimSpace(clientID) == "" {
+		return "", fmt.Errorf("IGDB client ID is not configured")
+	}
+	clientSecret, err := a.externalKey(ctx, "IgdbClientSecret")
+	if err != nil || strings.TrimSpace(clientSecret) == "" {
+		return "", fmt.Errorf("IGDB client secret is not configured")
+	}
+	form := url.Values{"client_id": {clientID}, "client_secret": {clientSecret}, "grant_type": {"client_credentials"}}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://id.twitch.tv/oauth2/token", strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response, err := a.httpClient.Do(request)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return "", fmt.Errorf("Twitch token endpoint returned %s", response.Status)
+	}
+	var tokenResponse struct {
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int    `json:"expires_in"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&tokenResponse); err != nil || tokenResponse.AccessToken == "" {
+		return "", fmt.Errorf("Twitch token response was invalid")
+	}
+	a.igdbToken = tokenResponse.AccessToken
+	validFor := time.Duration(tokenResponse.ExpiresIn)*time.Second - time.Minute
+	if validFor <= 0 {
+		validFor = time.Minute
+	}
+	a.igdbTokenExpires = time.Now().Add(validFor)
+	return a.igdbToken, nil
+}
+
+func (a *App) searchIGDB(ctx context.Context, title string) (gameMetadata, bool) {
+	token, err := a.igdbAppToken(ctx)
 	if err != nil {
 		return gameMetadata{}, false
 	}
-	u := "https://api.rawg.io/api/games?search=" + url.QueryEscape(title) + "&key=" + url.QueryEscape(key)
-	var result struct {
-		Results []struct {
-			Slug   string `json:"slug"`
-			Image  string `json:"background_image"`
-			Genres []struct {
-				Name string `json:"name"`
-			} `json:"genres"`
-		} `json:"results"`
-	}
-	if !a.fetchJSON(ctx, u, &result) || len(result.Results) == 0 {
+	searchTerm := strings.ReplaceAll(strings.ReplaceAll(title, `\`, `\\`), `"`, `\"`)
+	query := fmt.Sprintf(`search "%s"; fields name,slug,url,cover.url,genres.name; limit 10;`, searchTerm)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.igdb.com/v4/games", strings.NewReader(query))
+	if err != nil {
 		return gameMetadata{}, false
 	}
-	item := result.Results[0]
-	link := "#"
-	if item.Slug != "" {
-		link = "https://rawg.io/games/" + item.Slug
+	clientID, err := a.externalKey(ctx, "IgdbClientId")
+	if err != nil || clientID == "" {
+		return gameMetadata{}, false
+	}
+	request.Header.Set("Client-ID", clientID)
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Content-Type", "text/plain")
+	response, err := a.httpClient.Do(request)
+	if err != nil {
+		return gameMetadata{}, false
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return gameMetadata{}, false
+	}
+	var results []struct {
+		Name  string `json:"name"`
+		Slug  string `json:"slug"`
+		URL   string `json:"url"`
+		Cover *struct {
+			URL string `json:"url"`
+		} `json:"cover"`
+		Genres []struct {
+			Name string `json:"name"`
+		} `json:"genres"`
+	}
+	if json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&results) != nil || len(results) == 0 {
+		return gameMetadata{}, false
+	}
+	bestIndex, bestScore := -1, 0.0
+	for index, result := range results {
+		if score := titleScore(title, result.Name); score > bestScore {
+			bestIndex, bestScore = index, score
+		}
+	}
+	if bestIndex < 0 || bestScore < .45 {
+		return gameMetadata{}, false
+	}
+	item := results[bestIndex]
+	poster := ""
+	if item.Cover != nil {
+		poster = item.Cover.URL
+		if strings.HasPrefix(poster, "//") {
+			poster = "https:" + poster
+		}
+		poster = strings.Replace(poster, "/t_thumb/", "/t_cover_big/", 1)
+	}
+	link := item.URL
+	if link == "" && item.Slug != "" {
+		link = "https://www.igdb.com/games/" + item.Slug
 	}
 	details := make([]string, 0, 2)
 	if len(item.Genres) > 0 {
@@ -276,7 +360,7 @@ func (a *App) searchRawg(ctx context.Context, title string) (gameMetadata, bool)
 		price = "unavailable"
 	}
 	details = append(details, price)
-	return gameMetadata{Poster: item.Image, Link: link, Detail: strings.Join(details, " · ")}, true
+	return gameMetadata{Poster: poster, Link: link, Detail: strings.Join(details, " · ")}, true
 }
 
 func (a *App) searchSteamPrice(ctx context.Context, title string) string {

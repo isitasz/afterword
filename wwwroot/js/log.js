@@ -45,7 +45,7 @@ function mediaCard(item, kind) {
     info = `<span>${esc(item.episodes || '—')} episodes</span><span class="info-divider">•</span><span>${esc(item.animeType || 'type not provided')}</span>`;
     marker = item.manga ? '<div class="media-marker">▣ MANGA</div>' : '';
   }
-  const external = kind === 'games' && /^https?:\/\//i.test(item.link || '') ? `<a class="media-link" href="${esc(item.link)}" target="_blank" rel="noopener">Open on RAWG ↗</a>` : '';
+  const external = kind === 'games' && /^https?:\/\//i.test(item.link || '') ? `<a class="media-link" href="${esc(item.link)}" target="_blank" rel="noopener">Open game page ↗</a>` : '';
   const cover = image ? `<img src="${image}" alt="Cover for ${title}" loading="lazy">` : '<div class="no-art">No image</div>';
   return `<article id="${esc(cardId)}" class="media-card"><div class="media-art"><div class="poster-box">${cover}</div>${marker}</div><div class="media-body"><div class="media-date"><span>${dateText(dateOf(item))}</span>${dateExtra ? `<span class="date-extra">${dateExtra}</span>` : ''}</div><div class="media-heading"><h2 class="media-title">${title}</h2>${stars(item.rating)}</div>${subtitle ? `<p class="media-subtitle">${subtitle}</p>` : ''}${info ? `<div class="media-info">${info}${external}</div>` : external ? `<div class="media-info">${external}</div>` : ''}${tags}<div class="review">${esc(item.review || 'No review')}</div></div></article>`;
 }
