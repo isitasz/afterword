@@ -166,6 +166,62 @@ WHERE conrelid='media_tracking'::regclass AND contype='c'
 			return nil, fmt.Errorf("remove progress upper bound: %w", err)
 		}
 	}
+	var statusConstraintReady bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS (
+  SELECT 1 FROM pg_constraint
+  WHERE conrelid='media_tracking'::regclass AND conname='media_tracking_status_check'
+    AND pg_get_constraintdef(oid) ILIKE '%currently%'
+)`).Scan(&statusConstraintReady)
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		pool.Close()
+		return nil, fmt.Errorf("check tracking status constraint: %w", err)
+	}
+	if !statusConstraintReady {
+		statusRows, err := tx.Query(ctx, `SELECT c.conname FROM pg_constraint c
+WHERE c.conrelid='media_tracking'::regclass AND c.contype='c'
+  AND EXISTS (
+    SELECT 1 FROM unnest(c.conkey) AS key(attnum)
+    JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=key.attnum
+    WHERE a.attname='status'
+  )`)
+		if err != nil {
+			_ = tx.Rollback(ctx)
+			pool.Close()
+			return nil, fmt.Errorf("read tracking status constraints: %w", err)
+		}
+		var statusConstraints []string
+		for statusRows.Next() {
+			var name string
+			if err := statusRows.Scan(&name); err != nil {
+				statusRows.Close()
+				_ = tx.Rollback(ctx)
+				pool.Close()
+				return nil, fmt.Errorf("read tracking status constraint: %w", err)
+			}
+			statusConstraints = append(statusConstraints, name)
+		}
+		if err := statusRows.Err(); err != nil {
+			statusRows.Close()
+			_ = tx.Rollback(ctx)
+			pool.Close()
+			return nil, fmt.Errorf("read tracking status constraints: %w", err)
+		}
+		statusRows.Close()
+		for _, name := range statusConstraints {
+			if _, err := tx.Exec(ctx, "ALTER TABLE media_tracking DROP CONSTRAINT "+pgx.Identifier{name}.Sanitize()); err != nil {
+				_ = tx.Rollback(ctx)
+				pool.Close()
+				return nil, fmt.Errorf("update tracking status constraint: %w", err)
+			}
+		}
+		if _, err := tx.Exec(ctx, `ALTER TABLE media_tracking ADD CONSTRAINT media_tracking_status_check
+CHECK (status IN ('waitlist','in_progress','currently','completed','dropped'))`); err != nil {
+			_ = tx.Rollback(ctx)
+			pool.Close()
+			return nil, fmt.Errorf("allow currently tracking status: %w", err)
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("finish database migration: %w", err)

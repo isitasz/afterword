@@ -17,7 +17,7 @@ import (
 )
 
 var trackingCategories = map[string]string{"books": "books", "movies": "movies", "games": "games", "animes": "animes"}
-var trackingStatuses = map[string]bool{"waitlist": true, "in_progress": true}
+var trackingStatuses = map[string]bool{"waitlist": true, "in_progress": true, "currently": true}
 
 const trackedUnionSQL = `
 SELECT 'books' AS category,m.id AS media_id,COALESCE(t.title,m.title) AS title,COALESCE(t.image,CASE WHEN m.cover_data IS NOT NULL THEN '/api/books/' || m.id || '/cover' ELSE m.cover END) AS image,COALESCE(t.detail,''),
@@ -207,43 +207,6 @@ func (a *App) createTracked(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "Image must use an https URL or an /api/ path.")
 		return
 	}
-	image := request.Image
-	detail := ""
-	var progressTotal *int
-	metadataCtx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-	defer cancel()
-	switch category {
-	case "books":
-		metadata := a.searchBook(metadataCtx, request.Title)
-		image = firstNonempty(image, metadata.Cover)
-		pageCount := ""
-		if metadata.Pages > 0 {
-			pageCount = strconv.Itoa(metadata.Pages) + " pages"
-			pages := metadata.Pages
-			progressTotal = &pages
-		}
-		detail = joinTrackingDetails(metadata.Author, pageCount)
-	case "games":
-		if metadata, ok := a.searchIGDBWithPrice(metadataCtx, request.Title, ""); ok {
-			image = firstNonempty(image, metadata.Poster)
-			detail = metadata.Detail
-		}
-	case "movies":
-		if metadata, ok := a.searchMovie(metadataCtx, request.Title); ok {
-			image = firstNonempty(image, metadata.Poster)
-			detail = joinTrackingDetails(metadata.Year, metadata.Genre)
-		}
-	case "animes":
-		if episodes, poster, ok := a.searchAnime(metadataCtx, request.Title); ok {
-			image = firstNonempty(image, poster)
-			if episodes != "" {
-				detail = episodes + " episodes"
-				if total, err := strconv.Atoi(episodes); err == nil && total > 0 {
-					progressTotal = &total
-				}
-			}
-		}
-	}
 	var randomID [16]byte
 	if _, err := rand.Read(randomID[:]); err != nil {
 		writeError(w, 500, "Could not create a waitlist item.")
@@ -251,13 +214,71 @@ func (a *App) createTracked(w http.ResponseWriter, r *http.Request) {
 	}
 	id := "custom-" + hex.EncodeToString(randomID[:])
 	_, err := a.db.Exec(r.Context(), `INSERT INTO media_tracking(category,media_id,title,image,detail,status,progress_total,created_at,updated_at)
-VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),'waitlist',$6,NOW(),NOW())`, category, id, request.Title, image, detail, progressTotal)
+VALUES($1,$2,$3,NULLIF($4,''),NULL,'waitlist',NULL,NOW(),NOW())`, category, id, request.Title, request.Image)
 	if err != nil {
 		a.databaseError(w, err)
 		return
 	}
 	a.publishSnapshot()
+	go a.enrichTrackedMetadata(category, id, request.Title)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *App) enrichTrackedMetadata(category, id, title string) {
+	if a.trackingMetadata != nil {
+		a.trackingMetadata <- struct{}{}
+		defer func() { <-a.trackingMetadata }()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	image, detail, progressTotal := a.lookupTrackedMetadata(ctx, category, title)
+	if image == "" && detail == "" && progressTotal == nil {
+		return
+	}
+	command, err := a.db.Exec(ctx, `UPDATE media_tracking
+SET image=COALESCE(image,NULLIF($3,'')),detail=NULLIF($4,''),progress_total=COALESCE(progress_total,$5),updated_at=NOW()
+WHERE category=$1 AND media_id=$2 AND title IS NOT NULL`, category, id, image, detail, progressTotal)
+	if err != nil {
+		a.logger.Error("waitlist metadata enrichment failed", "category", category, "error", err)
+		return
+	}
+	if command.RowsAffected() > 0 {
+		a.publishSnapshot()
+	}
+}
+
+func (a *App) lookupTrackedMetadata(ctx context.Context, category, title string) (image, detail string, progressTotal *int) {
+	switch category {
+	case "books":
+		metadata := a.searchBook(ctx, title)
+		pageCount := ""
+		if metadata.Pages > 0 {
+			pageCount = strconv.Itoa(metadata.Pages) + " pages"
+			pages := metadata.Pages
+			progressTotal = &pages
+		}
+		return metadata.Cover, joinTrackingDetails(metadata.Author, pageCount), progressTotal
+	case "games":
+		if metadata, ok := a.searchIGDBWithPrice(ctx, title, ""); ok {
+			return metadata.Poster, metadata.Detail, nil
+		}
+	case "movies":
+		if metadata, ok := a.searchMovie(ctx, title); ok {
+			return metadata.Poster, joinTrackingDetails(metadata.Year, metadata.Genre), nil
+		}
+	case "animes":
+		if episodes, poster, ok := a.searchAnime(ctx, title); ok {
+			if episodes != "" {
+				detail = episodes + " episodes"
+				if total, err := strconv.Atoi(episodes); err == nil && total > 0 {
+					progressTotal = &total
+				}
+			}
+			return poster, detail, progressTotal
+		}
+	}
+	return "", "", nil
 }
 
 func (a *App) refreshTrackingMetadata(w http.ResponseWriter, r *http.Request) {
@@ -372,12 +393,12 @@ func (a *App) saveTracked(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := `INSERT INTO media_tracking(category,media_id,title,image,status,progress_current,progress_total,started_at,completed_at,updated_at)
-SELECT $1,$2,NULL,NULL,$3,$4,$5,CASE WHEN $3='in_progress' THEN NOW() END,CASE WHEN $3='completed' THEN NOW() END,NOW()
+SELECT $1,$2,NULL,NULL,$3,$4,$5,CASE WHEN $3 IN ('in_progress','currently') THEN NOW() END,CASE WHEN $3='completed' THEN NOW() END,NOW()
 WHERE EXISTS(SELECT 1 FROM ` + table + ` WHERE id=$2)
    OR EXISTS(SELECT 1 FROM media_tracking WHERE category=$1 AND media_id=$2 AND title IS NOT NULL)
 ON CONFLICT(category,media_id) DO UPDATE SET status=EXCLUDED.status,progress_current=EXCLUDED.progress_current,progress_total=EXCLUDED.progress_total,
 title=COALESCE(EXCLUDED.title,media_tracking.title),image=COALESCE(EXCLUDED.image,media_tracking.image),
-started_at=CASE WHEN EXCLUDED.status='in_progress' AND media_tracking.started_at IS NULL THEN NOW() ELSE media_tracking.started_at END,
+started_at=CASE WHEN EXCLUDED.status IN ('in_progress','currently') AND media_tracking.started_at IS NULL THEN NOW() ELSE media_tracking.started_at END,
 completed_at=CASE WHEN EXCLUDED.status='completed' THEN COALESCE(media_tracking.completed_at,NOW()) ELSE NULL END,updated_at=NOW()`
 	command, err := a.db.Exec(r.Context(), query, category, id, request.Status, request.Current, request.Total)
 	if err != nil {

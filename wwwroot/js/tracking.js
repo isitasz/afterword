@@ -6,7 +6,9 @@ const categories = [
 ];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 let tracked = [];
-let activeTab = 'waitlist';
+const trackingPage = document.getElementById('tracking-app').dataset.trackingPage;
+const currentlyOnly = trackingPage === 'currently';
+let activeTab = currentlyOnly ? 'currently' : 'waitlist';
 let randomItem = null;
 const expandedWaitlists = new Set();
 const visibleWaitlistItems = 4;
@@ -33,7 +35,7 @@ function trackedCard(category, entry) {
   const progressText = total
     ? `${esc(current || 0)} / ${esc(total)} ${unit} · ${percentage}%`
     : current !== '' ? `${esc(current)} ${unit}` : 'Progress not recorded';
-  const progressMarkup = supportsProgress && entry.status === 'in_progress'
+  const progressMarkup = supportsProgress && ['in_progress', 'currently'].includes(entry.status)
     ? `<div class="tracking-progress-readonly">${progressText}<div class="tracking-meter" role="progressbar" aria-valuenow="${percentage}" aria-valuemin="0" aria-valuemax="100"><span style="width:${percentage}%"></span></div></div>`
     : '';
   const cardImage = entry.isCustom
@@ -41,7 +43,7 @@ function trackedCard(category, entry) {
     : `<a class="tracking-cover" href="${category.page}" aria-label="Open ${esc(category.label)} catalog">${coverMarkup(entry)}</a>`;
   return `<article class="tracking-card ${randomItem?.category === category.key && randomItem?.mediaId === entry.mediaId ? 'picked' : ''}">
       ${cardImage}
-      <div class="tracking-card-body"><small class="tracking-status">${activeTab === 'in_progress' ? 'in progress' : 'waitlist'}</small><h3>${esc(entry.title)}</h3>
+      <div class="tracking-card-body"><small class="tracking-status">${activeTab === 'currently' ? 'currently' : activeTab === 'in_progress' ? 'in progress' : 'waitlist'}</small><h3>${esc(entry.title)}</h3>
         ${entry.detail ? `<small class="tracking-detail">${esc(entry.detail)}</small>` : ''}
         ${progressMarkup}
       </div>
@@ -94,7 +96,7 @@ async function refresh() {
   }
 }
 
-document.querySelector('.tracking-tabs').addEventListener('click', event => {
+document.querySelector('.tracking-tabs')?.addEventListener('click', event => {
   const button = event.target.closest('[data-tab]');
   if (!button) return;
   activeTab = button.dataset.tab;

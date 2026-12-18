@@ -82,15 +82,15 @@ the website and admin panel are in english; reviews are displayed in the languag
 
 the catalog keeps separate tables for each category. Personal tracking lives in `media_tracking`, keyed by category and the existing catalog ID, so a status change does not create another media record. The additive migration is `Migrations/001_media_tracking.sql`; startup applies the same idempotent schema setup. Existing catalog rows are unchanged.
 
-### personal tracking: `/espera`
+### personal tracking: `/currently` and `/espera`
 
-The home page links to a public tracking page. Anyone can view the category waitlists, current progress, and choose a random item. Items in each category appear in the order they were added. In `/admin`, the **waitlist** section can add a title directly, move it between `waitlist` and `in_progress`, or remove it from tracking. Movies remain on the waitlist until they are deleted and added through the regular review form. Numeric progress is available only for books and anime; games can still be marked `in_progress` without a counter. Removing an item leaves catalog entries intact. New waitlist entries try to fetch a cover and basic metadata from the configured providers. Movie genres are requested in English; book details show only author and pages. Games show genre and the Brazilian Steam price when an exact Steam match is available. Use **refresh book, movie, and game details** to update existing entries after metadata rules change; anime metadata is left alone.
+The home page links to a public **currently** page and a **waitlist** page headed **not finished**. Anyone can view the lists and choose a random waitlist item. Items in each category appear in the order they were added. In `/admin`, the **tracking** section can add a title directly and move it among `waitlist`, `in_progress` (started but not finished), and `currently` (actively watching, reading, or playing). A currently watched movie can return to the waitlist; numeric progress is available only for books and anime, while games can be marked currently without a counter. Removing an item leaves catalog entries intact. Waitlist entries save their title immediately; cover and metadata lookups run in the background and fill in when available. Movie genres are requested in English; book details show only author and pages. Games show genre and the Brazilian Steam price when an exact Steam match is available. Use **refresh book, movie, and game details** to update existing entries after metadata rules change; anime metadata is left alone.
 
 ### static catalog and tracking snapshots
 
 for deployment, a script requests all four catalogs and the tracking list from the API and generates static JSON files. the tracking JSON is served without CDN caching so each completed deployment becomes visible immediately. the script also copies book covers stored in PostgreSQL into static files for the deployment. the cover images themselves are stored as image data (bytes in `BYTEA`), not as local file paths.
 
-after a catalog item or tracking entry is created, edited, deleted, or moved between waitlist and in progress, the API triggers the existing `VERCEL_DEPLOY_HOOK`. Vercel builds updated snapshots, while the previous deployment remains available. public browsing does not need to call the API. the admin panel and the build process still use it. Render logs the Vercel deployment job ID and state only when the hook returns a valid job; the Vercel deployment log confirms whether snapshot generation finished.
+after a catalog item or tracking entry is created, edited, deleted, or moved among waitlist, in progress, and currently, the API schedules a static snapshot deployment. Changes made within the same minute are grouped into one deployment. Vercel builds updated snapshots, while the previous deployment remains available. public browsing does not need to call the API. the admin panel and the build process still use it. Render logs the Vercel deployment job ID and state only when the hook returns a valid job; the Vercel deployment log confirms whether snapshot generation finished.
 
 games, movies, and anime use image URLs provided by external APIs. the catalog stores those URLs with the metadata instead of copying the images into the database.
 
@@ -169,10 +169,10 @@ The deployed API is Go. It keeps the existing route paths and JSON field names s
 | GET | `/api/admin/session` | Checks the current session |
 | POST | `/api/admin/logout` | Ends the session |
 | GET / PUT | `/api/admin/settings` | Reads and saves API key settings |
-| GET | `/api/tracking` | Lists tracked catalog and standalone waitlist items |
+| GET | `/api/tracking` | Lists tracked catalog and standalone waitlist items in each tracking status |
 | GET | `/api/tracking/random/{category}` | Selects a random waitlist item in one category |
 | POST | `/api/tracking/{category}` | Adds a standalone title to a category waitlist and looks up available metadata; admin session required |
 | POST | `/api/tracking/refresh-metadata` | Refreshes waitlist details for books, movies, and games; admin session required |
-| PUT | `/api/tracking/{category}/{mediaId}` | Moves an item between waitlist and in progress, or updates progress; books and anime can exceed the estimated total; admin session required |
+| PUT | `/api/tracking/{category}/{mediaId}` | Moves an item among `waitlist`, `in_progress`, and `currently`, or updates progress; books and anime can exceed the estimated total; admin session required |
 | DELETE | `/api/tracking/{category}/{mediaId}` | Removes an item from tracking without deleting a catalog entry; admin session required |
 

@@ -106,18 +106,17 @@ func (a *App) createBook(w http.ResponseWriter, r *http.Request) {
 	if !validTitleRating(w, request.Title, request.Rating) {
 		return
 	}
-	metadata := a.searchBook(r.Context(), request.Title)
-	cover, contentType := a.fetchCover(metadata.Cover)
-	b := Book{ID: slug(request.Title), Title: strings.TrimSpace(request.Title), Author: metadata.Author, Year: metadata.Year, Rating: request.Rating, DateRead: request.DateRead, Physical: request.Physical, Tags: request.Tags, Review: request.Review}
+	b := Book{ID: slug(request.Title), Title: strings.TrimSpace(request.Title), Rating: request.Rating, DateRead: request.DateRead, Physical: request.Physical, Tags: request.Tags, Review: request.Review}
 	if b.Tags == nil {
 		b.Tags = []string{}
 	}
-	_, err := a.db.Exec(r.Context(), `INSERT INTO books(id,title,author,year,rating,date_read,physical,tags,review,cover_data,cover_content_type) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, b.ID, b.Title, b.Author, b.Year, b.Rating, b.DateRead, b.Physical, b.Tags, b.Review, cover, contentType)
+	_, err := a.db.Exec(r.Context(), `INSERT INTO books(id,title,author,year,rating,date_read,physical,tags,review,cover_data,cover_content_type) VALUES($1,$2,'','',$3,$4,$5,$6,$7,NULL,NULL)`, b.ID, b.Title, b.Rating, b.DateRead, b.Physical, b.Tags, b.Review)
 	if err != nil {
 		a.databaseError(w, err)
 		return
 	}
 	a.publishSnapshot()
+	go a.enrichCatalogMetadata("books", b.ID, b.Title, "")
 	w.Header().Set("Location", "/api/books/"+url.PathEscape(b.ID))
 	writeJSON(w, 201, b)
 }
@@ -256,20 +255,16 @@ func (a *App) createGame(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Enter a game title.")
 		return
 	}
-	metadata, ok := a.searchIGDB(r.Context(), x.Title, x.ReleaseYear)
-	if !ok {
-		writeError(w, 404, "No matching game metadata was found.")
-		return
-	}
 	x.ID = slug(x.Title)
-	x.Link = metadata.Link
-	x.Poster = metadata.Poster
+	x.Link = ""
+	x.Poster = ""
 	_, err := a.db.Exec(r.Context(), `INSERT INTO games(id,title,release_year,link,hours,rating,date_played,owned,review,poster) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, x.ID, x.Title, x.ReleaseYear, x.Link, x.Hours, x.Rating, x.DatePlayed, x.Owned, x.Review, x.Poster)
 	if err != nil {
 		a.databaseError(w, err)
 		return
 	}
 	a.publishSnapshot()
+	go a.enrichCatalogMetadata("games", x.ID, x.Title, x.ReleaseYear)
 	w.Header().Set("Location", "/api/games/"+url.PathEscape(x.ID))
 	writeJSON(w, 201, x)
 }
@@ -338,21 +333,17 @@ func (a *App) createMovie(w http.ResponseWriter, r *http.Request) {
 	if !validTitleRating(w, x.Title, x.Rating) {
 		return
 	}
-	metadata, ok := a.searchMovie(r.Context(), x.Title)
-	if !ok {
-		writeError(w, 404, "No matching movie metadata was found.")
-		return
-	}
-	x.ID = slug(metadata.Title)
-	x.Title = metadata.Title
-	x.Year = metadata.Year
-	x.Poster = metadata.Poster
+	x.Title = strings.TrimSpace(x.Title)
+	x.ID = slug(x.Title)
+	x.Year = ""
+	x.Poster = ""
 	_, e := a.db.Exec(r.Context(), `INSERT INTO movies(id,title,year,rating,date_watched,cinema,review,poster) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, x.ID, x.Title, x.Year, x.Rating, x.DateWatched, x.Cinema, x.Review, x.Poster)
 	if e != nil {
 		a.databaseError(w, e)
 		return
 	}
 	a.publishSnapshot()
+	go a.enrichCatalogMetadata("movies", x.ID, x.Title, "")
 	w.Header().Set("Location", "/api/movies/"+url.PathEscape(x.ID))
 	writeJSON(w, 201, x)
 }
@@ -421,20 +412,17 @@ func (a *App) createAnime(w http.ResponseWriter, r *http.Request) {
 	if !validTitleRating(w, x.Title, x.Rating) {
 		return
 	}
-	episodes, poster, ok := a.searchAnime(r.Context(), x.Title)
-	if !ok {
-		writeError(w, 404, "No matching anime metadata was found.")
-		return
-	}
+	x.Title = strings.TrimSpace(x.Title)
 	x.ID = slug(x.Title)
-	x.Episodes = episodes
-	x.Poster = poster
+	x.Episodes = ""
+	x.Poster = ""
 	_, e := a.db.Exec(r.Context(), `INSERT INTO animes(id,title,episodes,rating,date_watched,anime_type,manga,review,poster) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, x.ID, x.Title, x.Episodes, x.Rating, x.DateWatched, x.AnimeType, x.Manga, x.Review, x.Poster)
 	if e != nil {
 		a.databaseError(w, e)
 		return
 	}
 	a.publishSnapshot()
+	go a.enrichCatalogMetadata("animes", x.ID, x.Title, "")
 	w.Header().Set("Location", "/api/animes/"+url.PathEscape(x.ID))
 	writeJSON(w, 201, x)
 }
@@ -459,6 +447,68 @@ func (a *App) updateAnime(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 func (a *App) deleteAnime(w http.ResponseWriter, r *http.Request) { a.deleteCatalog(w, r, "animes") }
+
+func (a *App) enrichCatalogMetadata(category, id, title, releaseYear string) {
+	if a.trackingMetadata != nil {
+		a.trackingMetadata <- struct{}{}
+		defer func() { <-a.trackingMetadata }()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	var updated bool
+	var err error
+	switch category {
+	case "books":
+		metadata := a.searchBook(ctx, title)
+		cover, contentType := a.fetchCover(metadata.Cover)
+		if metadata.Author == "" && metadata.Year == "" && len(cover) == 0 {
+			return
+		}
+		command, execErr := a.db.Exec(ctx, `UPDATE books
+SET author=COALESCE(NULLIF($3,''),author),year=COALESCE(NULLIF($4,''),year),cover_data=COALESCE(cover_data,$5),
+cover_content_type=CASE WHEN cover_data IS NULL AND $6<>'' THEN $6 ELSE cover_content_type END
+WHERE id=$1 AND title=$2`, id, title, metadata.Author, metadata.Year, cover, contentType)
+		err = execErr
+		updated = execErr == nil && command.RowsAffected() > 0
+	case "games":
+		metadata, ok := a.searchIGDB(ctx, title, releaseYear)
+		if !ok {
+			return
+		}
+		command, execErr := a.db.Exec(ctx, `UPDATE games SET poster=CASE WHEN $4<>'' THEN $4 ELSE poster END,link=CASE WHEN $5<>'' THEN $5 ELSE link END
+WHERE id=$1 AND title=$2 AND release_year=$3`, id, title, releaseYear, metadata.Poster, metadata.Link)
+		err = execErr
+		updated = execErr == nil && command.RowsAffected() > 0
+	case "movies":
+		metadata, ok := a.searchMovie(ctx, title)
+		if !ok {
+			return
+		}
+		command, execErr := a.db.Exec(ctx, `UPDATE movies SET title=$3,year=$4,poster=CASE WHEN $5<>'' THEN $5 ELSE poster END
+WHERE id=$1 AND title=$2`, id, title, metadata.Title, metadata.Year, metadata.Poster)
+		err = execErr
+		updated = execErr == nil && command.RowsAffected() > 0
+	case "animes":
+		episodes, poster, ok := a.searchAnime(ctx, title)
+		if !ok {
+			return
+		}
+		command, execErr := a.db.Exec(ctx, `UPDATE animes SET episodes=CASE WHEN $3<>'' THEN $3 ELSE episodes END,poster=CASE WHEN $4<>'' THEN $4 ELSE poster END
+WHERE id=$1 AND title=$2`, id, title, episodes, poster)
+		err = execErr
+		updated = execErr == nil && command.RowsAffected() > 0
+	default:
+		return
+	}
+	if err != nil {
+		a.logger.Error("catalog metadata enrichment failed", "category", category, "error", err)
+		return
+	}
+	if updated {
+		a.publishSnapshot()
+	}
+}
 
 func (a *App) deleteCatalog(w http.ResponseWriter, r *http.Request, table string) {
 	if _, ok := trackingCategories[table]; !ok {
@@ -540,7 +590,55 @@ func slug(value string) string {
 }
 func isNaN(value float64) bool { return math.IsNaN(value) }
 func isInf(value float64) bool { return math.IsInf(value, 0) }
+
+const snapshotQuietPeriod = time.Minute
+
 func (a *App) publishSnapshot() {
+	hook := strings.TrimSpace(a.config.VercelDeployHook)
+	if hook == "" {
+		a.logger.Warn("static snapshot update skipped; VERCEL_DEPLOY_HOOK is not configured")
+		return
+	}
+	a.snapshotMu.Lock()
+	if a.snapshotTimer != nil {
+		a.snapshotTimer.Stop()
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(snapshotQuietPeriod, func() {
+		a.runSnapshotPublish(timer)
+	})
+	a.snapshotTimer = timer
+	a.snapshotMu.Unlock()
+	a.logger.Info("static snapshot deployment scheduled", "quietPeriod", snapshotQuietPeriod.String())
+}
+
+func (a *App) runSnapshotPublish(timer *time.Timer) {
+	a.snapshotMu.Lock()
+	if a.snapshotTimer != timer {
+		a.snapshotMu.Unlock()
+		return
+	}
+	a.snapshotTimer = nil
+	if a.snapshotInFlight {
+		var retryTimer *time.Timer
+		retryTimer = time.AfterFunc(snapshotQuietPeriod, func() {
+			a.runSnapshotPublish(retryTimer)
+		})
+		a.snapshotTimer = retryTimer
+		a.snapshotMu.Unlock()
+		return
+	}
+	a.snapshotInFlight = true
+	a.snapshotMu.Unlock()
+
+	a.triggerSnapshotDeploy()
+
+	a.snapshotMu.Lock()
+	a.snapshotInFlight = false
+	a.snapshotMu.Unlock()
+}
+
+func (a *App) triggerSnapshotDeploy() {
 	hook := strings.TrimSpace(a.config.VercelDeployHook)
 	if hook == "" {
 		a.logger.Warn("static snapshot update skipped; VERCEL_DEPLOY_HOOK is not configured")

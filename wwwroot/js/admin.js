@@ -40,6 +40,8 @@ const trackingCategories=[
   {key:'animes',label:'Anime'}
 ];
 let adminTrackingTab='waitlist';
+let trackingMetadataRefreshTimers=[];
+let catalogMetadataRefreshTimers=[];
 
 async function api(url, options={}) {
   const method=(options.method||'GET').toUpperCase();
@@ -65,7 +67,7 @@ document.getElementById('logout').addEventListener('click',async()=>{try{await a
 
 function renderNav(){
   const nav=document.getElementById('admin-nav');
-  nav.innerHTML=[...Object.entries(mediaTypes).map(([key,type])=>`<button type="button" data-section="${key}">${type.label}</button>`),'<button type="button" data-section="tracking">waitlist</button>','<button type="button" data-section="settings">⚙️ settings</button>'].join('');
+  nav.innerHTML=[...Object.entries(mediaTypes).map(([key,type])=>`<button type="button" data-section="${key}">${type.label}</button>`),'<button type="button" data-section="tracking">tracking</button>','<button type="button" data-section="settings">⚙️ settings</button>'].join('');
   nav.addEventListener('click',event=>{const button=event.target.closest('[data-section]');if(button)showSection(button.dataset.section);});
 }
 async function showSection(section){
@@ -77,7 +79,7 @@ async function showSection(section){
 }
 async function renderTrackingSection(){
   adminTrackingTab='waitlist';
-  document.getElementById('admin-content').innerHTML=`<div class="tracking-admin-grid"><section class="admin-panel"><h2>add to waitlist</h2><p class="settings-note">Enter a title. The server will look for a cover and a few details when a source is available.</p><form id="tracking-add-form" class="form-stack"><label class="field"><span>category</span><select name="category" required>${trackingCategories.map(category=>`<option value="${category.key}">${category.label}</option>`).join('')}</select></label><label class="field"><span>title</span><input name="title" type="text" maxlength="300" required></label><button id="tracking-add-button" class="button primary" type="submit">add to waitlist</button><div id="tracking-add-message" class="form-message" role="status"></div></form></section><section class="admin-panel tracking-admin-list-panel"><h2>my tracking list</h2><button id="tracking-refresh-metadata" class="button ghost" type="button">refresh book, movie, and game details</button><div id="tracking-refresh-message" class="form-message" role="status"></div><nav class="tracking-admin-tabs" aria-label="Tracking lists"><button class="active" type="button" data-admin-tracking-tab="waitlist">waitlist</button><button type="button" data-admin-tracking-tab="in_progress">in progress</button></nav><div id="tracking-admin-list" aria-live="polite"><p class="settings-note">Loading...</p></div></section></div>`;
+  document.getElementById('admin-content').innerHTML=`<div class="tracking-admin-grid"><section class="admin-panel"><h2>add to waitlist</h2><p class="settings-note">Enter a title. The server will look for a cover and a few details when a source is available.</p><form id="tracking-add-form" class="form-stack"><label class="field"><span>category</span><select name="category" required>${trackingCategories.map(category=>`<option value="${category.key}">${category.label}</option>`).join('')}</select></label><label class="field"><span>title</span><input name="title" type="text" maxlength="300" required></label><button id="tracking-add-button" class="button primary" type="submit">add to waitlist</button><div id="tracking-add-message" class="form-message" role="status"></div></form></section><section class="admin-panel tracking-admin-list-panel"><h2>my tracking list</h2><button id="tracking-refresh-metadata" class="button ghost" type="button">refresh book, movie, and game details</button><div id="tracking-refresh-message" class="form-message" role="status"></div><nav class="tracking-admin-tabs" aria-label="Tracking lists"><button class="active" type="button" data-admin-tracking-tab="waitlist">waitlist</button><button type="button" data-admin-tracking-tab="in_progress">in progress</button><button type="button" data-admin-tracking-tab="currently">currently</button></nav><div id="tracking-admin-list" aria-live="polite"><p class="settings-note">Loading...</p></div></section></div>`;
   document.getElementById('tracking-add-form').addEventListener('submit',addTrackingItem);
   document.querySelector('.tracking-admin-tabs').addEventListener('click',event=>{
     const button=event.target.closest('[data-admin-tracking-tab]');
@@ -96,15 +98,20 @@ async function addTrackingItem(event){
   const form=event.currentTarget,values=new FormData(form),button=document.getElementById('tracking-add-button');
   const category=String(values.get('category')||''),title=String(values.get('title')||'').trim();
   if(!title)return;
-  button.disabled=true;message('tracking-add-message','Searching for details and adding...');
+  button.disabled=true;message('tracking-add-message','Adding to waitlist...');
   try{
     await api(`/api/tracking/${category}`,{method:'POST',body:JSON.stringify({title})});
     form.reset();
     form.elements.category.value=category;
-    message('tracking-add-message','Added to waitlist.','success');
+    message('tracking-add-message','Added to waitlist. Details will appear shortly.','success');
     await refreshTrackingAdminList();
+    scheduleTrackingMetadataRefresh();
   }catch(error){message('tracking-add-message',error.message,'error');}
   finally{button.disabled=false;}
+}
+function scheduleTrackingMetadataRefresh(){
+  for(const timer of trackingMetadataRefreshTimers)clearTimeout(timer);
+  trackingMetadataRefreshTimers=[4000,12000,25000].map(delay=>setTimeout(()=>refreshTrackingAdminList(),delay));
 }
 async function refreshTrackingAdminList(){
   const list=document.getElementById('tracking-admin-list');
@@ -117,11 +124,14 @@ async function refreshTrackingAdminList(){
       const categoryItems=visible.filter(item=>item.category===category.key);
       const cards=categoryItems.length?categoryItems.map(item=>{
         const image=/^(https:\/\/|\/api\/)/i.test(item.image||'')?`<img src="${escapeHtml(item.image)}" alt="" loading="lazy">`:'<span class="tracking-admin-no-image">·</span>';
+        const action=(status,label)=>`<button class="button ghost" type="button" data-tracking-status="${status}" data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}">${label}</button>`;
         const controls=adminTrackingTab==='waitlist'
-          ? category.key==='movies'?'':`<button class="button ghost" type="button" data-tracking-start data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}">in progress</button>`
-          : `<button class="button ghost" type="button" data-tracking-waitlist data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}">waitlist</button>`;
-        const progress=adminTrackingTab==='in_progress'&&['books','animes'].includes(category.key)
-          ? `<form class="tracking-admin-progress" data-tracking-progress-form data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}"><label><span>${category.key==='books'?'pages read':'episodes watched'}</span><input name="current" type="number" min="0" value="${item.progressCurrent??0}" aria-label="${category.key==='books'?'Pages read':'Episodes watched'}" required></label><label><span>total</span><input name="total" type="number" min="1" value="${item.progressTotal??''}" aria-label="Total ${category.key==='books'?'pages':'episodes'}"></label><button class="button ghost" type="submit">save progress</button></form>`
+          ? `${action('currently','currently')}${category.key==='movies'?'':action('in_progress','in progress')}`
+          : adminTrackingTab==='currently'
+            ? `${action('waitlist','waitlist')}${category.key==='movies'?'':action('in_progress','in progress')}`
+            : `${action('currently','currently')}${action('waitlist','waitlist')}`;
+        const progress=['in_progress','currently'].includes(adminTrackingTab)&&['books','animes'].includes(category.key)
+          ? `<form class="tracking-admin-progress" data-tracking-progress-form data-status="${item.status}" data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}"><label><span>${category.key==='books'?'pages read':'episodes watched'}</span><input name="current" type="number" min="0" value="${item.progressCurrent??0}" aria-label="${category.key==='books'?'Pages read':'Episodes watched'}" required></label><label><span>total</span><input name="total" type="number" min="1" value="${item.progressTotal??''}" aria-label="Total ${category.key==='books'?'pages':'episodes'}"></label><button class="button ghost" type="submit">save progress</button></form>`
           : '';
         return `<article class="tracking-admin-item">${image}<div class="tracking-admin-item-copy"><strong>${escapeHtml(item.title)}</strong>${item.detail?`<small>${escapeHtml(item.detail)}</small>`:''}</div><div class="tracking-admin-item-actions">${controls}<button class="button danger" type="button" data-tracking-delete data-category="${category.key}" data-id="${escapeHtml(item.mediaId)}" data-title="${escapeHtml(item.title)}">delete</button></div>${progress}</article>`;
       }).join(''):'<p class="tracking-empty">Nothing here yet.</p>';
@@ -134,12 +144,12 @@ async function handleTrackingAdminAction(event){
   if(!button)return;
   const category=button.dataset.category,id=button.dataset.id;
   try{
-    if(button.hasAttribute('data-tracking-start')||button.hasAttribute('data-tracking-waitlist')){
+    if(button.hasAttribute('data-tracking-status')){
       const item=(await api('/api/tracking')).find(entry=>entry.category===category&&entry.mediaId===id);
-      const status=button.hasAttribute('data-tracking-start')?'in_progress':'waitlist';
+      const status=button.dataset.trackingStatus;
       await api(`/api/tracking/${category}/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify({status,progressCurrent:item?.progressCurrent??null,progressTotal:item?.progressTotal??null})});
       await refreshTrackingAdminList();
-      message('admin-message',status==='in_progress'?'Moved to in progress.':'Moved back to waitlist.','success');
+      message('admin-message',`Moved to ${status==='in_progress'?'in progress':status}.`,'success');
     }else if(button.hasAttribute('data-tracking-delete')){
       const title=button.dataset.title||'this item';
       if(!confirm(`Remove “${title}” from tracking? You can add it to the catalog separately when you are ready to write a review.`))return;
@@ -158,7 +168,7 @@ async function refreshTrackingMetadata(event){
     await refreshTrackingAdminList();
     const parts=[`${result.updated} refreshed`,`${result.skipped} skipped`];
     if(result.failed)parts.push(`${result.failed} failed`);
-    message('tracking-refresh-message',`${parts.join(', ')}. A new static snapshot was requested.`,'success');
+    message('tracking-refresh-message',`${parts.join(', ')}. A static snapshot is scheduled after 1 minute without changes.`,'success');
   }catch(error){message('tracking-refresh-message',error.message,'error');}
   finally{button.disabled=false;}
 }
@@ -170,7 +180,7 @@ async function saveTrackingProgress(event){
   const current=Number(values.get('current'));
   const total=String(values.get('total')||'').trim()===''?null:Number(values.get('total'));
   try{
-    await api(`/api/tracking/${form.dataset.category}/${encodeURIComponent(form.dataset.id)}`,{method:'PUT',body:JSON.stringify({status:'in_progress',progressCurrent:current,progressTotal:total})});
+    await api(`/api/tracking/${form.dataset.category}/${encodeURIComponent(form.dataset.id)}`,{method:'PUT',body:JSON.stringify({status:form.dataset.status,progressCurrent:current,progressTotal:total})});
     await refreshTrackingAdminList();
     message('admin-message','Progress saved.','success');
   }catch(error){message('admin-message',error.message,'error');}
@@ -243,15 +253,22 @@ function beginEdit(section,item){
 function resetMediaForm(){editing=null;document.getElementById('media-form').reset();const type=mediaTypes[activeSection];document.getElementById('form-title').textContent=`Add ${type.singular}`;document.getElementById('save-media').textContent='search and add';document.getElementById('cancel-edit').classList.add('hidden');message('media-form-message');}
 async function saveMedia(event){
   event.preventDefault();const form=event.currentTarget,type=mediaTypes[activeSection];
-  const payload=editing?{...editing}:{};
+  const section=activeSection,isEditing=Boolean(editing),payload=editing?{...editing}:{};
   for(const field of type.fields){const control=form.elements.namedItem(field.name);if(field.type==='checkbox')payload[field.name]=control.checked;else if(field.name==='rating')payload[field.name]=Number(control.value);else if(field.name==='tags')payload[field.name]=control.value.split(',').map(tag=>tag.trim()).filter(Boolean);else payload[field.name]=control.value.trim();}
-  const button=document.getElementById('save-media');button.disabled=true;message('media-form-message',editing?'Saving...':'Searching metadata and saving...');
+  const button=document.getElementById('save-media');button.disabled=true;message('media-form-message',isEditing?'Saving...':'Saving...');
   try{
-    if(editing)await api(`${type.route}/${encodeURIComponent(editing.id)}`,{method:'PUT',body:JSON.stringify(payload)});
+    if(isEditing)await api(`${type.route}/${encodeURIComponent(editing.id)}`,{method:'PUT',body:JSON.stringify(payload)});
     else await api(type.route,{method:'POST',body:JSON.stringify(payload)});
-    resetMediaForm();message('admin-message',`${type.singular} saved successfully.`,'success');await loadMediaList(activeSection);
+    resetMediaForm();message('admin-message',isEditing?`${type.singular} saved successfully.`:`${type.singular} saved. Details will fill in shortly.`,'success');await loadMediaList(section);
+    if(!isEditing)scheduleCatalogMetadataRefresh(section);
   }catch(error){message('media-form-message',error.message,'error');}
   finally{button.disabled=false;}
+}
+function scheduleCatalogMetadataRefresh(section){
+  for(const timer of catalogMetadataRefreshTimers)clearTimeout(timer);
+  catalogMetadataRefreshTimers=[4000,12000,25000].map(delay=>setTimeout(()=>{
+    if(activeSection===section&&!editing)loadMediaList(section);
+  },delay));
 }
 async function deleteMedia(section,item){
   const type=mediaTypes[section];if(!confirm(`Delete “${item.title}” permanently?`))return;

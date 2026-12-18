@@ -29,6 +29,10 @@ type App struct {
 	igdbTokenMu      sync.Mutex
 	igdbToken        string
 	igdbTokenExpires time.Time
+	snapshotMu       sync.Mutex
+	snapshotTimer    *time.Timer
+	snapshotInFlight bool
+	trackingMetadata chan struct{}
 }
 
 func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
@@ -38,10 +42,18 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	}
 	seed := cfg.AdminUsername + "\x00" + cfg.AdminPassword + "\x00afterword.admin.session.v1"
 	key := sha256.Sum256([]byte(seed))
-	return &App{config: cfg, db: db, logger: logger, httpClient: &http.Client{Timeout: 25 * time.Second}, sessionKey: key[:]}, nil
+	return &App{config: cfg, db: db, logger: logger, httpClient: &http.Client{Timeout: 25 * time.Second}, sessionKey: key[:], trackingMetadata: make(chan struct{}, 4)}, nil
 }
 
-func (a *App) Close() { a.db.Close() }
+func (a *App) Close() {
+	a.snapshotMu.Lock()
+	if a.snapshotTimer != nil {
+		a.snapshotTimer.Stop()
+		a.snapshotTimer = nil
+	}
+	a.snapshotMu.Unlock()
+	a.db.Close()
+}
 
 func (a *App) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -98,6 +110,10 @@ func (a *App) Handler() http.Handler {
 				}
 				if r.URL.Path == "/espera" {
 					http.ServeFile(w, r, filepath.Join("wwwroot", "espera.html"))
+					return
+				}
+				if r.URL.Path == "/currently" {
+					http.ServeFile(w, r, filepath.Join("wwwroot", "currently.html"))
 					return
 				}
 				files.ServeHTTP(w, r)
