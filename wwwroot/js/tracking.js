@@ -69,9 +69,15 @@ function renderCurrentlyCategory(category) {
     const image = item.isCustom
       ? `<div class="currently-cover">${coverMarkup(item)}</div>`
       : `<a class="currently-cover" href="${category.page}" aria-label="Open ${esc(category.label)} catalog">${coverMarkup(item)}</a>`;
-    return `<article class="currently-item">${image}<small title="${esc(item.title)}">${esc(item.title)}</small></article>`;
+    const supportsProgress = category.key === 'animes' || category.key === 'books';
+    const total = Number(item.progressTotal || 0);
+    const current = Number(item.progressCurrent || 0);
+    const progress = supportsProgress && total > 0
+      ? `<div class="currently-progress" role="progressbar" aria-valuenow="${Math.min(current, total)}" aria-valuemin="0" aria-valuemax="${total}" aria-label="${current} of ${total}"><span style="width:${Math.min(100, Math.round(current / total * 100))}%"></span></div>`
+      : '';
+    return `<article class="currently-item">${image}${progress}<small title="${esc(item.title)}">${esc(item.title)}</small></article>`;
   }).join('') : '<p class="tracking-empty">Nothing here yet.</p>';
-  return `<section class="currently-category"><header><h2>${category.label}</h2><span>${items.length}</span></header><div class="currently-items">${cards}</div></section>`;
+  return `<section class="currently-category" aria-label="${esc(category.label)}"><span class="currently-category-marker" aria-hidden="true"></span><div class="currently-category-content"><div class="currently-items">${cards}</div></div></section>`;
 }
 function render() {
   document.querySelectorAll('.tracking-tabs button').forEach(button => button.classList.toggle('active', button.dataset.tab === activeTab));
