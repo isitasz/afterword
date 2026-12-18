@@ -27,6 +27,12 @@ function coverMarkup(item) {
   return url ? `<img src="${url}" alt="" loading="lazy">` : '<div class="tracking-no-art">No cover</div>';
 }
 function trackedCard(category, entry) {
+  const cardImage = entry.isCustom
+    ? `<div class="tracking-cover">${coverMarkup(entry)}</div>`
+    : `<a class="tracking-cover" href="${category.page}" aria-label="Open ${esc(category.label)} catalog">${coverMarkup(entry)}</a>`;
+  if (activeTab === 'waitlist') {
+    return `<article class="tracking-card waitlist-card">${cardImage}<div class="tracking-card-body"><h3>${esc(entry.title)}</h3></div></article>`;
+  }
   const supportsProgress = ['books', 'animes'].includes(category.key);
   const current = supportsProgress ? entry.progressCurrent ?? '' : '';
   const total = supportsProgress ? entry.progressTotal ?? '' : '';
@@ -38,9 +44,6 @@ function trackedCard(category, entry) {
   const progressMarkup = supportsProgress && ['in_progress', 'currently'].includes(entry.status)
     ? `<div class="tracking-progress-readonly">${progressText}<div class="tracking-meter" role="progressbar" aria-valuenow="${percentage}" aria-valuemin="0" aria-valuemax="100"><span style="width:${percentage}%"></span></div></div>`
     : '';
-  const cardImage = entry.isCustom
-    ? `<div class="tracking-cover">${coverMarkup(entry)}</div>`
-    : `<a class="tracking-cover" href="${category.page}" aria-label="Open ${esc(category.label)} catalog">${coverMarkup(entry)}</a>`;
   return `<article class="tracking-card ${randomItem?.category === category.key && randomItem?.mediaId === entry.mediaId ? 'picked' : ''}">
       ${cardImage}
       <div class="tracking-card-body"><small class="tracking-status">${activeTab === 'currently' ? 'currently' : activeTab === 'in_progress' ? 'in progress' : 'waitlist'}</small><h3>${esc(entry.title)}</h3>
@@ -61,12 +64,14 @@ function renderColumn(category) {
     ? `<button class="button primary tracking-random" type="button" data-random="${category.key}">pick random ${category.label}</button>
       ${randomItem?.category === category.key ? `<div class="random-result"><strong>Your pick</strong>${trackedCard(category, randomItem)}</div>` : ''}`
     : '';
-  return `<section class="tracking-column"><header><h2>${category.label}</h2><span>${items.length}</span></header>${picker}<div class="tracking-list">${cards}</div>${expandButton}</section>`;
+  return `<section class="tracking-column ${activeTab === 'waitlist' ? 'waitlist-row' : ''}"><header><h2>${category.label}</h2><span>${items.length}</span></header>${picker}<div class="tracking-list">${cards}</div>${expandButton}</section>`;
 }
 function render() {
   document.querySelectorAll('.tracking-tabs button').forEach(button => button.classList.toggle('active', button.dataset.tab === activeTab));
-  const visibleCategories = activeTab === 'in_progress' ? categories.filter(category => category.key !== 'movies') : categories;
-  document.getElementById('tracking-columns').innerHTML = visibleCategories.map(renderColumn).join('');
+  const visibleCategories = ['in_progress', 'currently'].includes(activeTab) ? categories.filter(category => category.key !== 'movies') : categories;
+  const columns = document.getElementById('tracking-columns');
+  columns.classList.toggle('waitlist-layout', activeTab === 'waitlist');
+  columns.innerHTML = visibleCategories.map(renderColumn).join('');
 }
 async function refresh() {
   const localDevelopment = ['localhost', '127.0.0.1'].includes(window.location.hostname);

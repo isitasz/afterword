@@ -57,7 +57,7 @@ func scanTrackedMedia(scanner rowScanner) (TrackedMedia, error) {
 		item.ProgressCurrent = nil
 		item.ProgressTotal = nil
 	}
-	if item.Category == "movies" && item.Status == "in_progress" {
+	if item.Category == "movies" && (item.Status == "in_progress" || item.Status == "currently") {
 		item.Status = "waitlist"
 	}
 	if item.Category == "books" {
@@ -382,6 +382,10 @@ func (a *App) saveTracked(w http.ResponseWriter, r *http.Request) {
 	}
 	if category == "movies" && request.Status == "in_progress" {
 		writeError(w, 400, "Movies can only stay on the waitlist until they are added to reviews.")
+		return
+	}
+	if category == "movies" && request.Status == "currently" {
+		writeError(w, 400, "Movies cannot be moved to currently. Keep them on the waitlist until they are ready for reviews.")
 		return
 	}
 	if category == "games" || category == "movies" {
