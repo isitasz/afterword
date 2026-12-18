@@ -321,8 +321,23 @@ func (a *App) queryIGDBGames(ctx context.Context, clientID, token, query string)
 	return results
 }
 
-func bestIGDBGame(results []igdbGameResult, title, requestedYear string) (igdbGameResult, bool) {
-	normalizedTitle := normalizeText(title)
+func igdbTitleVariants(title string) []string {
+	variants := []string{title}
+	words := strings.Fields(title)
+	for index, word := range words {
+		if normalizeText(word) == "gta" {
+			words[index] = "grand theft auto"
+		}
+	}
+	expanded := strings.Join(words, " ")
+	if normalizeText(expanded) != normalizeText(title) {
+		variants = append(variants, expanded)
+	}
+	return variants
+}
+
+func bestIGDBGame(results []igdbGameResult, title, requestedYear string) (igdbGameResult, float64, bool) {
+	variants := igdbTitleVariants(title)
 	bestIndex, bestScore := -1, 0.0
 	for index, result := range results {
 		if requestedYear != "" {
@@ -330,17 +345,25 @@ func bestIGDBGame(results []igdbGameResult, title, requestedYear string) (igdbGa
 				continue
 			}
 		}
-		if normalizeText(result.Name) == normalizedTitle {
-			return result, true
+		for _, variant := range variants {
+			if normalizeText(result.Name) == normalizeText(variant) {
+				return result, 1, true
+			}
 		}
-		if score := titleScore(title, result.Name); score > bestScore {
+		score := titleScore(title, result.Name)
+		for _, variant := range variants[1:] {
+			if variantScore := titleScore(variant, result.Name); variantScore > score {
+				score = variantScore
+			}
+		}
+		if score > bestScore {
 			bestIndex, bestScore = index, score
 		}
 	}
-	if bestIndex < 0 || bestScore < .75 {
-		return igdbGameResult{}, false
+	if bestIndex < 0 || bestScore < .68 {
+		return igdbGameResult{}, 0, false
 	}
-	return results[bestIndex], true
+	return results[bestIndex], bestScore, true
 }
 
 func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (gameMetadata, bool) {
@@ -353,34 +376,38 @@ func (a *App) searchIGDB(ctx context.Context, title, requestedYear string) (game
 	if err != nil {
 		return gameMetadata{}, false
 	}
-	searchTerm := strings.ReplaceAll(strings.ReplaceAll(title, `\`, `\\`), `"`, `\"`)
 	clientID, err := a.externalKey(ctx, "IgdbClientId")
 	if err != nil || clientID == "" {
 		return gameMetadata{}, false
 	}
 	const fields = "fields name,slug,url,first_release_date,cover.url,genres.name;"
-	queries := make([]string, 0, 2)
-	if requestedYear != "" {
-		if year, parseErr := strconv.Atoi(requestedYear); parseErr == nil && year >= 1 && year <= 9999 {
-			start := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC).Unix()
-			end := time.Date(year+1, time.January, 1, 0, 0, 0, 0, time.UTC).Unix()
-			queries = append(queries, fmt.Sprintf(`%s where name ~ *"%s"* & first_release_date >= %d & first_release_date < %d; limit 50;`, fields, searchTerm, start, end))
+	variants := igdbTitleVariants(title)
+	queries := make([]string, 0, len(variants)*2)
+	for _, variant := range variants {
+		searchTerm := strings.ReplaceAll(strings.ReplaceAll(variant, `\`, `\\`), `"`, `\"`)
+		if requestedYear != "" {
+			if year, parseErr := strconv.Atoi(requestedYear); parseErr == nil && year >= 1 && year <= 9999 {
+				start := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC).Unix()
+				end := time.Date(year+1, time.January, 1, 0, 0, 0, 0, time.UTC).Unix()
+				queries = append(queries, fmt.Sprintf(`%s where name ~ *"%s"* & first_release_date >= %d & first_release_date < %d; limit 50;`, fields, searchTerm, start, end))
+			}
 		}
-	} else {
 		queries = append(queries, fmt.Sprintf(`%s where name ~ *"%s"*; limit 50;`, fields, searchTerm))
+		queries = append(queries, fmt.Sprintf(`search "%s"; %s limit 50;`, searchTerm, fields))
 	}
-	queries = append(queries, fmt.Sprintf(`search "%s"; %s limit 50;`, searchTerm, fields))
 
 	var item igdbGameResult
-	found := false
+	bestScore := 0.0
 	for _, query := range queries {
-		if match, ok := bestIGDBGame(a.queryIGDBGames(ctx, clientID, token, query), title, requestedYear); ok {
+		if match, score, ok := bestIGDBGame(a.queryIGDBGames(ctx, clientID, token, query), title, requestedYear); ok && score > bestScore {
 			item = match
-			found = true
-			break
+			bestScore = score
+			if score == 1 {
+				break
+			}
 		}
 	}
-	if !found {
+	if bestScore == 0 {
 		return gameMetadata{}, false
 	}
 	poster := ""
