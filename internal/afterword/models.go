@@ -8,6 +8,7 @@ type Book struct {
 	Rating              float64  `json:"rating"`
 	DateRead            string   `json:"dateRead"`
 	Physical            bool     `json:"physical"`
+	Manga               bool     `json:"manga"`
 	Tags                []string `json:"tags"`
 	Review              string   `json:"review"`
 	Cover               string   `json:"cover"`
@@ -63,6 +64,7 @@ type TrackedMedia struct {
 	Title           string `json:"title"`
 	Image           string `json:"image"`
 	Detail          string `json:"detail"`
+	Manga           bool   `json:"manga"`
 	IsCustom        bool   `json:"isCustom"`
 	Status          string `json:"status"`
 	ProgressCurrent *int   `json:"progressCurrent"`

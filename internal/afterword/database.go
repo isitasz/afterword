@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS books (
  tags TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[], review TEXT NOT NULL DEFAULT '', cover TEXT NOT NULL DEFAULT '',
  cover_data BYTEA, cover_content_type TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE books ADD COLUMN IF NOT EXISTS manga BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE books ADD COLUMN IF NOT EXISTS cover_data BYTEA;
 ALTER TABLE books ADD COLUMN IF NOT EXISTS cover_content_type TEXT;
 CREATE TABLE IF NOT EXISTS games (
@@ -73,6 +74,7 @@ CREATE TABLE IF NOT EXISTS media_favorite_settings (
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS title TEXT;
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS image TEXT;
 ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS detail TEXT;
+ALTER TABLE media_tracking ADD COLUMN IF NOT EXISTS manga BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS media_tracking_status_category_idx ON media_tracking(status, category);
 INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (2) ON CONFLICT DO NOTHING;

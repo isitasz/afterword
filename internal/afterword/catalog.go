@@ -17,7 +17,7 @@ import (
 )
 
 func (a *App) getBooks(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT id,title,author,year,rating,date_read,physical,tags,review,cover_data IS NOT NULL,
+	rows, err := a.db.Query(r.Context(), `SELECT id,title,author,year,rating,date_read,physical,tags,review,manga,cover_data IS NOT NULL,
 EXISTS(SELECT 1 FROM media_favorites WHERE category='books' AND media_id=books.id),
 EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='books') FROM books ORDER BY database_id`)
 	if err != nil {
@@ -29,7 +29,7 @@ EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='books') FROM books 
 	for rows.Next() {
 		var b Book
 		var hasCover bool
-		if err := rows.Scan(&b.ID, &b.Title, &b.Author, &b.Year, &b.Rating, &b.DateRead, &b.Physical, &b.Tags, &b.Review, &hasCover, &b.Favorite, &b.FavoritesConfigured); err != nil {
+		if err := rows.Scan(&b.ID, &b.Title, &b.Author, &b.Year, &b.Rating, &b.DateRead, &b.Physical, &b.Tags, &b.Review, &b.Manga, &hasCover, &b.Favorite, &b.FavoritesConfigured); err != nil {
 			a.databaseError(w, err)
 			return
 		}
@@ -64,9 +64,9 @@ func (a *App) getBook(w http.ResponseWriter, r *http.Request) {
 func (a *App) findBook(ctx context.Context, id string) (Book, error) {
 	var b Book
 	var hasCover bool
-	err := a.db.QueryRow(ctx, `SELECT id,title,author,year,rating,date_read,physical,tags,review,cover_data IS NOT NULL,
+	err := a.db.QueryRow(ctx, `SELECT id,title,author,year,rating,date_read,physical,tags,review,manga,cover_data IS NOT NULL,
 EXISTS(SELECT 1 FROM media_favorites WHERE category='books' AND media_id=books.id),
-EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='books') FROM books WHERE id=$1 ORDER BY database_id LIMIT 1`, id).Scan(&b.ID, &b.Title, &b.Author, &b.Year, &b.Rating, &b.DateRead, &b.Physical, &b.Tags, &b.Review, &hasCover, &b.Favorite, &b.FavoritesConfigured)
+EXISTS(SELECT 1 FROM media_favorite_settings WHERE category='books') FROM books WHERE id=$1 ORDER BY database_id LIMIT 1`, id).Scan(&b.ID, &b.Title, &b.Author, &b.Year, &b.Rating, &b.DateRead, &b.Physical, &b.Tags, &b.Review, &b.Manga, &hasCover, &b.Favorite, &b.FavoritesConfigured)
 	if b.Tags == nil {
 		b.Tags = []string{}
 	}
@@ -106,11 +106,11 @@ func (a *App) createBook(w http.ResponseWriter, r *http.Request) {
 	if !validTitleRating(w, request.Title, request.Rating) {
 		return
 	}
-	b := Book{ID: slug(request.Title), Title: strings.TrimSpace(request.Title), Rating: request.Rating, DateRead: request.DateRead, Physical: request.Physical, Tags: request.Tags, Review: request.Review}
+	b := Book{ID: slug(request.Title), Title: strings.TrimSpace(request.Title), Rating: request.Rating, DateRead: request.DateRead, Physical: request.Physical, Manga: request.Manga, Tags: request.Tags, Review: request.Review}
 	if b.Tags == nil {
 		b.Tags = []string{}
 	}
-	_, err := a.db.Exec(r.Context(), `INSERT INTO books(id,title,author,year,rating,date_read,physical,tags,review,cover_data,cover_content_type) VALUES($1,$2,'','',$3,$4,$5,$6,$7,NULL,NULL)`, b.ID, b.Title, b.Rating, b.DateRead, b.Physical, b.Tags, b.Review)
+	_, err := a.db.Exec(r.Context(), `INSERT INTO books(id,title,author,year,rating,date_read,physical,tags,review,manga,cover_data,cover_content_type) VALUES($1,$2,'','',$3,$4,$5,$6,$7,$8,NULL,NULL)`, b.ID, b.Title, b.Rating, b.DateRead, b.Physical, b.Tags, b.Review, b.Manga)
 	if err != nil {
 		a.databaseError(w, err)
 		return
@@ -132,7 +132,20 @@ func (a *App) updateBook(w http.ResponseWriter, r *http.Request) {
 	if b.Tags == nil {
 		b.Tags = []string{}
 	}
-	command, err := a.db.Exec(r.Context(), `UPDATE books SET title=$2,rating=$3,date_read=$4,physical=$5,tags=$6,review=$7 WHERE id=$1`, r.PathValue("id"), b.Title, b.Rating, b.DateRead, b.Physical, b.Tags, b.Review)
+	var oldManga bool
+	if err := a.db.QueryRow(r.Context(), `SELECT manga FROM books WHERE id=$1 ORDER BY database_id LIMIT 1`, r.PathValue("id")).Scan(&oldManga); err != nil {
+		if isPGNoRows(err) {
+			writeError(w, 404, "Book not found.")
+		} else {
+			a.databaseError(w, err)
+		}
+		return
+	}
+	command, err := a.db.Exec(r.Context(), `UPDATE books SET title=$2,rating=$3,date_read=$4,physical=$5,tags=$6,review=$7,manga=$8,
+author=CASE WHEN manga<>$8 THEN '' ELSE author END,year=CASE WHEN manga<>$8 THEN '' ELSE year END,
+cover=CASE WHEN manga<>$8 THEN '' ELSE cover END,
+cover_data=CASE WHEN manga<>$8 THEN NULL ELSE cover_data END,cover_content_type=CASE WHEN manga<>$8 THEN NULL ELSE cover_content_type END
+WHERE id=$1`, r.PathValue("id"), b.Title, b.Rating, b.DateRead, b.Physical, b.Tags, b.Review, b.Manga)
 	if err != nil {
 		a.databaseError(w, err)
 		return
@@ -142,6 +155,9 @@ func (a *App) updateBook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.publishSnapshot()
+	if oldManga != b.Manga {
+		go a.enrichCatalogMetadata("books", r.PathValue("id"), b.Title, "")
+	}
 	w.WriteHeader(204)
 }
 func (a *App) deleteBook(w http.ResponseWriter, r *http.Request) { a.deleteCatalog(w, r, "books") }
@@ -156,7 +172,16 @@ func (a *App) refreshBookCover(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "Book title is required to search for a cover.")
 		return
 	}
-	metadata := a.searchBook(r.Context(), request.Title)
+	book, err := a.findBook(r.Context(), r.PathValue("id"))
+	if err != nil {
+		if isPGNoRows(err) {
+			writeError(w, 404, "Book not found.")
+		} else {
+			a.databaseError(w, err)
+		}
+		return
+	}
+	metadata := a.searchWrittenWork(r.Context(), request.Title, book.Manga)
 	if metadata.Cover == "" {
 		writeError(w, 404, "The cover source did not return a valid image for this book.")
 		return
@@ -460,7 +485,11 @@ func (a *App) enrichCatalogMetadata(category, id, title, releaseYear string) {
 	var err error
 	switch category {
 	case "books":
-		metadata := a.searchBook(ctx, title)
+		var manga bool
+		if err := a.db.QueryRow(ctx, `SELECT manga FROM books WHERE id=$1 AND title=$2 ORDER BY database_id LIMIT 1`, id, title).Scan(&manga); err != nil {
+			return
+		}
+		metadata := a.searchWrittenWork(ctx, title, manga)
 		cover, contentType := a.fetchCover(metadata.Cover)
 		if metadata.Author == "" && metadata.Year == "" && len(cover) == 0 {
 			return
@@ -468,7 +497,7 @@ func (a *App) enrichCatalogMetadata(category, id, title, releaseYear string) {
 		command, execErr := a.db.Exec(ctx, `UPDATE books
 SET author=COALESCE(NULLIF($3,''),author),year=COALESCE(NULLIF($4,''),year),cover_data=COALESCE(cover_data,$5),
 cover_content_type=CASE WHEN cover_data IS NULL AND $6<>'' THEN $6 ELSE cover_content_type END
-WHERE id=$1 AND title=$2`, id, title, metadata.Author, metadata.Year, cover, contentType)
+WHERE id=$1 AND title=$2 AND manga=$7`, id, title, metadata.Author, metadata.Year, cover, contentType, manga)
 		err = execErr
 		updated = execErr == nil && command.RowsAffected() > 0
 	case "games":

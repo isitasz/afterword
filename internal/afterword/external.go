@@ -1,6 +1,7 @@
 package afterword
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,7 +21,116 @@ import (
 type bookMetadata struct {
 	Author, Year, Cover, Genre string
 	Pages                      int
+	Chapters                   int
 }
+
+// The books catalog keeps its existing API and database identifiers.
+func (a *App) searchWrittenWork(ctx context.Context, title string, manga bool) bookMetadata {
+	if manga {
+		return a.searchManga(ctx, title)
+	}
+	return a.searchBook(ctx, title)
+}
+
+type anilistManga struct {
+	ID    int `json:"id"`
+	Title struct {
+		Romaji  string `json:"romaji"`
+		English string `json:"english"`
+		Native  string `json:"native"`
+	} `json:"title"`
+	Synonyms  []string `json:"synonyms"`
+	Chapters  int      `json:"chapters"`
+	StartDate struct {
+		Year int `json:"year"`
+	} `json:"startDate"`
+	CoverImage struct {
+		ExtraLarge string `json:"extraLarge"`
+		Large      string `json:"large"`
+	} `json:"coverImage"`
+	Staff struct {
+		Edges []struct {
+			Role string `json:"role"`
+			Node struct {
+				Name struct {
+					Full string `json:"full"`
+				} `json:"name"`
+			} `json:"node"`
+		} `json:"edges"`
+	} `json:"staff"`
+}
+
+func (a *App) searchManga(ctx context.Context, title string) bookMetadata {
+	const query = `query ($search: String!) {
+	  Page(page: 1, perPage: 12) {
+	    media(search: $search, type: MANGA, format_in: [MANGA, ONE_SHOT]) {
+	      id title { romaji english native } synonyms chapters startDate { year }
+	      coverImage { extraLarge large }
+	      staff(perPage: 10) { edges { role node { name { full } } } }
+	    }
+	  }
+	}`
+	body, err := json.Marshal(map[string]any{"query": query, "variables": map[string]string{"search": title}})
+	if err != nil {
+		return bookMetadata{}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://graphql.anilist.co", bytes.NewReader(body))
+	if err != nil {
+		return bookMetadata{}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return bookMetadata{}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return bookMetadata{}
+	}
+	var result struct {
+		Data struct {
+			Page struct {
+				Media []anilistManga `json:"media"`
+			} `json:"Page"`
+		} `json:"data"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&result) != nil {
+		return bookMetadata{}
+	}
+	var best anilistManga
+	bestScore := 0.0
+	for _, item := range result.Data.Page.Media {
+		for _, name := range append([]string{item.Title.Romaji, item.Title.English, item.Title.Native}, item.Synonyms...) {
+			if name == "" {
+				continue
+			}
+			if score := titleScore(title, name); score > bestScore {
+				best, bestScore = item, score
+			}
+		}
+	}
+	if bestScore < .70 || best.ID == 0 {
+		return bookMetadata{}
+	}
+	authors := []string{}
+	seen := map[string]bool{}
+	for _, edge := range best.Staff.Edges {
+		role := strings.ToLower(edge.Role)
+		name := edge.Node.Name.Full
+		if name != "" && !seen[name] && (strings.Contains(role, "story") || strings.Contains(role, "art") || strings.Contains(role, "creator")) {
+			authors = append(authors, name)
+			seen[name] = true
+		}
+	}
+	year := ""
+	if best.StartDate.Year > 0 {
+		year = strconv.Itoa(best.StartDate.Year)
+	}
+	return bookMetadata{Author: strings.Join(authors, ", "), Year: year,
+		Cover: firstNonempty(best.CoverImage.ExtraLarge, best.CoverImage.Large), Chapters: best.Chapters}
+}
+
 type goodreadsItem struct {
 	Title  string `json:"title"`
 	Image  string `json:"imageUrl"`

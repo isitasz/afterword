@@ -1,5 +1,5 @@
 const categories = [
-  {key:'books', label:'Books', page:'/livros'},
+  {key:'books', label:'Written works', page:'/livros'},
   {key:'movies', label:'Movies', page:'/filmes'},
   {key:'games', label:'Games', page:'/jogos'},
   {key:'animes', label:'Anime', page:'/animes'}
@@ -34,7 +34,7 @@ function trackedCard(category, entry) {
   const current = supportsProgress ? entry.progressCurrent ?? '' : '';
   const total = supportsProgress ? entry.progressTotal ?? '' : '';
   const percentage = total ? Math.min(100, Math.round((Number(current || 0) / Number(total)) * 100)) : 0;
-  const unit = category.key === 'books' ? 'pages' : category.key === 'animes' ? 'episodes' : 'items';
+  const unit = category.key === 'books' ? (entry.manga ? 'chapters' : 'pages') : category.key === 'animes' ? 'episodes' : 'items';
   const progressText = total
     ? `${esc(current || 0)} / ${esc(total)} ${unit} · ${percentage}%`
     : current !== '' ? `${esc(current)} ${unit}` : 'Progress not recorded';

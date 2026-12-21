@@ -34,6 +34,7 @@ function mediaCard(item, kind) {
     subtitle = [item.author && esc(item.author), item.year && `(${esc(item.year)})`].filter(Boolean).join(' · ');
     dateExtra = item.physical ? '📖 print copy' : '📱 digital';
     marker = item.physical ? '<div class="media-marker">▣ PHYSICAL</div>' : '';
+    if(item.manga) marker += '<div class="media-marker">▣ MANGA</div>';
     tags = item.tags?.length ? `<div class="book-tags">${item.tags.map(tag => `<span class="tag">${esc(tag)}</span>`).join('')}</div>` : '';
   } else if (kind === 'games') {
     info = `<span>${item.hours ? `${esc(item.hours)} hours` : 'hours not provided'}</span>`;
@@ -85,7 +86,7 @@ function renderCatalog(target, kind, entries) {
   }
   const years = [...groups.keys()].sort((a,b) => a === 'sem-data' ? 1 : b === 'sem-data' ? -1 : Number(b)-Number(a));
   document.getElementById('nav-anos').innerHTML = years.map(year => `<a href="#year-${esc(year)}">${year === 'sem-data' ? 'No date' : year}</a>`).join('');
-  target.innerHTML = years.map(year => `<section class="year-section" id="year-${esc(year)}"><h2 class="year-heading">${year === 'sem-data' ? 'No date' : year}</h2><p class="year-stats">${groups.get(year).length} ${kind === 'books' ? 'book(s)' : kind === 'games' ? 'game(s)' : kind === 'movies' ? 'movie(s)' : 'anime'} logged</p>${groups.get(year).map(item => mediaCard(item,kind)).join('')}</section>`).join('');
+  target.innerHTML = years.map(year => `<section class="year-section" id="year-${esc(year)}"><h2 class="year-heading">${year === 'sem-data' ? 'No date' : year}</h2><p class="year-stats">${groups.get(year).length} ${kind === 'books' ? 'written work(s)' : kind === 'games' ? 'game(s)' : kind === 'movies' ? 'movie(s)' : 'anime'} logged</p>${groups.get(year).map(item => mediaCard(item,kind)).join('')}</section>`).join('');
 }
 
 async function loadCatalog() {
