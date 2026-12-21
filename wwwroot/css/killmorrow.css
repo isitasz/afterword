@@ -238,3 +238,43 @@ body { background-color: #100b16; }
 @media (max-width: 560px) {
   .media-card { padding: 10px; border-radius: 18px 3px 18px 3px; }
 }
+
+/* Darken the illustrated texture while keeping its pattern visible. */
+.media-card, .tracking-card {
+  background-color: #9b88aa;
+  background-blend-mode: multiply;
+}
+
+/* Black metal controls with a thin highlighted edge. */
+.button, .button.primary, .button.ghost, .button.danger,
+.top-button, .admin-nav button, .tracking-tabs button,
+.tracking-admin-tabs button, .tracking-expand, .home-wide-link,
+.home-actions .admin-link {
+  border: 1px solid #57515d;
+  border-radius: 7px;
+  background: #17151b;
+  color: #eee5f5;
+  box-shadow: inset 0 1px 0 #77707d, inset 0 -1px 0 #070609, 0 2px 3px #0008;
+}
+.button:hover, .top-button:hover, .admin-nav button:hover,
+.tracking-tabs button:hover, .tracking-admin-tabs button:hover,
+.tracking-expand:hover, .home-wide-link:hover, .home-actions .admin-link:hover {
+  border-color: #a587ba;
+  background: #25212b;
+  color: #fff7ff;
+  box-shadow: inset 0 1px 0 #96879f, inset 0 -1px 0 #100c14, 0 2px 4px #0009;
+}
+.button.primary, .admin-nav button.active, .tracking-tabs button.active,
+.tracking-admin-tabs button.active {
+  border-color: #9f80b7;
+  background: #241b2e;
+  color: #f1dfff;
+}
+.button.danger { border-color: #875565; color: #f2b9c7; }
+.tracking-random {
+  min-height: 0;
+  padding: 5px 9px;
+  border-radius: 10px;
+  font-size: 11px;
+}
+.home-actions .admin-link { background: rgba(23, 21, 27, .75); }
