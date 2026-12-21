@@ -241,14 +241,14 @@ body { background-color: #100b16; }
 
 /* Darken the illustrated texture while keeping its pattern visible. */
 .media-card, .tracking-card {
-  background-color: #9b88aa;
+  background-color: #342a3c;
   background-blend-mode: multiply;
 }
 
 /* Black metal controls with a thin highlighted edge. */
 .button, .button.primary, .button.ghost, .button.danger,
 .top-button, .admin-nav button, .tracking-tabs button,
-.tracking-admin-tabs button, .tracking-expand, .home-wide-link,
+.tracking-admin-tabs button, .tracking-expand,
 .home-actions .admin-link {
   border: 1px solid #57515d;
   border-radius: 7px;
@@ -258,7 +258,7 @@ body { background-color: #100b16; }
 }
 .button:hover, .top-button:hover, .admin-nav button:hover,
 .tracking-tabs button:hover, .tracking-admin-tabs button:hover,
-.tracking-expand:hover, .home-wide-link:hover, .home-actions .admin-link:hover {
+.tracking-expand:hover, .home-actions .admin-link:hover {
   border-color: #a587ba;
   background: #25212b;
   color: #fff7ff;
