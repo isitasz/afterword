@@ -42,6 +42,21 @@ const trackingCategories=[
 let adminTrackingTab='waitlist';
 let trackingMetadataRefreshTimers=[];
 let catalogMetadataRefreshTimers=[];
+let lastWorkIsManga=false;
+try{lastWorkIsManga=localStorage.getItem('afterword.workType')==='manga';}catch{}
+function bindWorkType(form){
+  const toggle=form.elements.namedItem('manga');
+  if(!toggle)return;
+  toggle.checked=lastWorkIsManga;
+  toggle.addEventListener('change',()=>{
+    lastWorkIsManga=toggle.checked;
+    try{localStorage.setItem('afterword.workType',lastWorkIsManga?'manga':'book');}catch{}
+  });
+}
+function restoreWorkType(form){
+  const toggle=form.elements.namedItem('manga');
+  if(toggle)toggle.checked=lastWorkIsManga;
+}
 
 async function api(url, options={}) {
   const method=(options.method||'GET').toUpperCase();
@@ -84,9 +99,9 @@ async function renderTrackingSection(){
   const syncWorkType=()=>{
     const visible=trackingForm.elements.category.value==='books';
     document.getElementById('tracking-work-type').hidden=!visible;
-    if(!visible)trackingForm.elements.manga.checked=false;
   };
   trackingForm.elements.category.addEventListener('change',syncWorkType);
+  bindWorkType(trackingForm);
   syncWorkType();
   trackingForm.addEventListener('submit',addTrackingItem);
   document.querySelector('.tracking-admin-tabs').addEventListener('click',event=>{
@@ -111,7 +126,7 @@ async function addTrackingItem(event){
     await api(`/api/tracking/${category}`,{method:'POST',body:JSON.stringify({title,manga:category==='books'&&values.get('manga')!==null})});
     form.reset();
     form.elements.category.value=category;
-    form.elements.manga.checked=category==='books'&&values.get('manga')!==null;
+    restoreWorkType(form);
     message('tracking-add-message','Added to waitlist. Details will appear shortly.','success');
     await refreshTrackingAdminList();
     scheduleTrackingMetadataRefresh();
@@ -207,6 +222,7 @@ async function renderMediaSection(section){
   const type=mediaTypes[section];
   document.getElementById('admin-content').innerHTML=`<div class="admin-grid"><section class="admin-panel"><h2 id="form-title">Add ${type.singular}</h2><form id="media-form" class="form-stack">${type.fields.map(fieldMarkup).join('')}<div class="admin-form-actions"><button class="button primary" type="submit" id="save-media">search and add</button><button class="button ghost hidden" type="button" id="cancel-edit">cancel edit</button></div><div id="media-form-message" class="form-message" role="status"></div></form></section><section class="admin-panel"><h2>Items in catalog</h2><div id="item-list" class="item-list"><p class="settings-note">Loading...</p></div></section></div>`;
   document.getElementById('media-form').addEventListener('submit',saveMedia);
+  if(section==='books')bindWorkType(document.getElementById('media-form'));
   document.getElementById('cancel-edit').addEventListener('click',resetMediaForm);
   await loadMediaList(section);
 }
@@ -259,7 +275,7 @@ function beginEdit(section,item){
   document.getElementById('cancel-edit').classList.remove('hidden');
   document.getElementById('media-form').scrollIntoView({behavior:'smooth',block:'start'});
 }
-function resetMediaForm(){editing=null;document.getElementById('media-form').reset();const type=mediaTypes[activeSection];document.getElementById('form-title').textContent=`Add ${type.singular}`;document.getElementById('save-media').textContent='search and add';document.getElementById('cancel-edit').classList.add('hidden');message('media-form-message');}
+function resetMediaForm(){editing=null;const form=document.getElementById('media-form');form.reset();if(activeSection==='books')restoreWorkType(form);const type=mediaTypes[activeSection];document.getElementById('form-title').textContent=`Add ${type.singular}`;document.getElementById('save-media').textContent='search and add';document.getElementById('cancel-edit').classList.add('hidden');message('media-form-message');}
 async function saveMedia(event){
   event.preventDefault();const form=event.currentTarget,type=mediaTypes[activeSection];
   const section=activeSection,isEditing=Boolean(editing),payload=editing?{...editing}:{};

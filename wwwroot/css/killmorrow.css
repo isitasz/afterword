@@ -1,0 +1,250 @@
+@font-face {
+  font-family: 'Rainyhearts';
+  src: url('/fonts/rainyhearts.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Novem';
+  src: url('/fonts/novem___.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  --bg: #08060b;
+  --panel: #110c18;
+  --panel-2: #21152d;
+  --ink: #eee5f5;
+  --muted: #bdabc9;
+  --purple: #d1a6ff;
+  --purple-2: #a575cf;
+  --line: #65477e;
+  --mono: 'Rainyhearts', 'Novem', monospace;
+  --sans: 'Rainyhearts', 'Novem', monospace;
+  --pixel: 'Rainyhearts', 'PixelForge', monospace;
+  --frame-shadow: inset 0 0 0 1px #39274a, 0 0 9px #0008;
+}
+
+body {
+  background-color: #100b16;
+  background-attachment: fixed;
+  line-height: 1.55;
+  scrollbar-color: #65477e #0d0912;
+  scrollbar-width: thin;
+}
+
+h1, h2, h3, .wordmark, .category-card strong, .media-title {
+  font-family: var(--pixel);
+  font-weight: 400;
+  color: var(--ink);
+}
+
+h1, h2, h3 { text-shadow: 2px 2px 4px #000; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid #ffe6a8;
+  outline-offset: 3px;
+}
+::selection { background: #65477e; color: #fff; }
+
+.site-header {
+  border-bottom: 2px solid #65477e;
+  background:#261832;
+  box-shadow: inset 0 -1px #39274a, 0 3px 12px #0008;
+}
+.site-header .wordmark { font-size: 1.5rem; }
+.site-header nav a { padding: 5px 8px; border: 1px solid transparent; }
+.site-header nav a:hover, .site-header nav .active {
+  border-color: var(--line);
+  background: #251734;
+  box-shadow: inset 0 0 0 1px #39274a;
+}
+
+.home-page {
+  background: #8d7baa;
+}
+.home-shell {
+  border: 2px solid #9070af;
+  background:#2d1b3cef;
+  box-shadow: inset 0 0 0 3px #3b2850, 0 0 0 1px #1b1125, 0 12px 42px #08040dbb;
+}
+.home-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.home-heading h1 {
+  margin: 0;
+  font-size: clamp(2.8rem, 8vw, 5.5rem);
+  line-height: 1;
+  letter-spacing: -.06em;
+}
+.home-navigation .category-card, .home-wide-link {
+  border: 1px solid #765395;
+  background:#3a2a49;
+  box-shadow: inset 0 0 0 2px #30213d, 0 2px 4px #0009;
+  color: var(--ink);
+}
+.home-navigation .category-card {
+  min-height: 90px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px;
+}
+.category-card strong { font-size: clamp(1.05rem, 2.7vw, 1.5rem); }
+.category-card img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  image-rendering: auto;
+}
+.home-wide-link { gap: 9px; font-family: var(--pixel); font-size: 1rem; }
+.home-navigation .category-card:hover, .home-wide-link:hover {
+  border-color: #c69af0;
+  background:#49355b;
+  box-shadow: inset 0 0 0 2px #48315d, 0 0 10px #a575cf66;
+}
+
+.log-aside, .admin-shell, .admin-panel, .login-box, .tracking-column,
+.currently-category, .tracking-admin-group {
+  border-color: var(--line);
+  background:#21132de8;
+  box-shadow: var(--frame-shadow);
+}
+.log-aside h2, .admin-panel h2, .tracking-column > header h2 {
+  color: var(--purple);
+}
+.log-aside h2, .log-main .year-heading, .tracking-shell > h1 {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 9px;
+}
+.media-card {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 18px 10px 24px;
+  margin-bottom: 4px;
+  background:#21132d77;
+  box-shadow: none;
+}
+.poster-box, .favorite-card, .currently-cover, .tracking-cover {
+  border-color: #765395;
+  box-shadow: inset 0 0 0 1px #39274a;
+}
+.poster-box { background: #21152d; }
+.media-title { font-family: var(--pixel); }
+.review {
+  border-left-color: #765395;
+  background: #1b1026;
+}
+.tracking-card, .admin-item, .tracking-admin-item {
+  border-color: #563c6b;
+  background:#261832;
+}
+.button, .top-button, .admin-nav button, .tracking-tabs button,
+.tracking-admin-tabs button, .home-actions .admin-link, .tracking-expand {
+  border-color: #765395;
+  background:#48404f;
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 #796585, 0 2px 3px #0008;
+}
+.button:hover, .top-button:hover, .admin-nav button:hover, .tracking-tabs button:hover,
+.tracking-admin-tabs button:hover, .home-actions .admin-link:hover, .tracking-expand:hover {
+  border-color: #c69af0;
+  background:#5b4966;
+}
+.button.primary, .admin-nav button.active, .tracking-tabs button.active, .tracking-admin-tabs button.active {
+  border-color: #b78add;
+  background:#624279;
+  color: #fff;
+}
+.field input, .field select, .field textarea, .login-box input, .tracking-admin-progress input {
+  background: #170e20;
+  border-color: #65477e;
+  box-shadow: inset 0 1px 3px #0008;
+}
+@media (max-width: 560px) {
+  .home-heading { margin-bottom: 16px; padding-bottom: 10px; }
+  .home-shell { padding: 20px; }
+  .home-navigation .category-card { min-height: 62px; }
+  .media-card { padding: 10px 0 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+.home-heading {
+  min-height: 116px;
+  margin: 0 0 24px;
+  padding: 15px 26px;
+  border: 0;
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+}
+.home-heading::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('/art/killmorrow/paper.png') center / 100% 100% no-repeat;
+  filter: brightness(.5) sepia(1) hue-rotate(220deg) saturate(100%) contrast(100%);
+}
+.home-heading h1 {
+  color: #f1e8f5;
+  text-shadow: 1px 1px 2px #241b2d;
+}
+.home-heading .blink { color: #e3c8ff; }
+.work-toggle input[type="checkbox"] {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  box-shadow: none;
+}
+@media (max-width: 560px) {
+  .home-heading { min-height: 82px; padding: 10px 14px; margin-bottom: 16px; }
+  .home-heading h1 { font-size: clamp(1.8rem, 8vw, 2.8rem); }
+}
+
+/* Flat colors and borders inspired by the personal site's shrine frames. */
+body { background-color: #100b16; }
+.home-page {
+  background: #8d7baa;
+}
+.home-heading { justify-content: center; text-align: center; }
+.home-actions .admin-link {
+  background: rgba(64, 44, 81, .3);
+  border-color: rgba(188, 164, 202, .65);
+  box-shadow: none;
+}
+.home-actions .admin-link:hover {
+  background: rgba(64, 44, 81, .55);
+}
+.home-navigation .category-card img {
+  filter: brightness(.5) sepia(1) hue-rotate(220deg) saturate(100%) contrast(100%);
+  transition: filter .3s ease;
+}
+.home-navigation .category-card:hover img,
+.home-navigation .category-card:focus-visible img { filter: none; }
+
+.media-card, .tracking-card {
+  border: 2px solid #bca4ca;
+  border-radius: 28px 3px 28px 3px;
+  background: #1b1224 url('/art/killmorrow/grid.png') repeat;
+  background-size: 240px auto;
+  box-shadow: inset 0 0 0 2px #39274a, 0 2px 5px #0008;
+}
+.media-card { padding: 18px; margin-bottom: 14px; }
+.tracking-card { padding: 10px; border-radius: 18px 3px 18px 3px; }
+.tracking-card.picked { border-color: #ffe6a8; }
+@media (max-width: 560px) {
+  .media-card { padding: 10px; border-radius: 18px 3px 18px 3px; }
+}
