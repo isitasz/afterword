@@ -572,9 +572,16 @@ h1, h2, h3 { text-shadow: 3px 4px 0 #0c0812; }
   background: url('/art/afterword/border.png') center / 100% 100% no-repeat;
   content: '';
   opacity: .78;
+  filter: drop-shadow(0 0 0 #ded9e3);
   pointer-events: none;
 }
-.favorite-card img { border: 1px solid #39274a; }
+.favorite-card img {
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  margin: -4px;
+  border: 1px solid #39274a;
+  object-fit: contain;
+}
 
 .tracking-shell > h1 { margin-bottom: 18px; }
 .tracking-tabs, .tracking-admin-tabs {
